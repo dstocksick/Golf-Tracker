@@ -1,4 +1,4 @@
-# The 2026 Lake Open — golf group tracker ("powered by Settle up Golf")
+# The 2026 Lake Open — golf group tracker
 
 A single-file web app (`index.html`, no build step) for a golf group's rounds: live scoring from scorecard photos, teams, skins and betting payouts. It started as a Claude Artifact ("Fairway Ledger") and now has its own hosting. This brief plus the repo is everything needed to continue; the original chat history is not required.
 

@@ -8,7 +8,7 @@ Part 2 is limits found in that review. Part 3 is new requirements under discussi
 ## Part 1: Existing requirements (v1.2)
 
 ### General (G)
-- **G1** Web app used mainly on phones, hosted on GitHub Pages. Title "The 2026 Lake Open", subtitle "powered by Settle up Golf".
+- **G1** Web app used mainly on phones, hosted on GitHub Pages. Title "The 2026 Lake Open". (The subtitle was removed on `experiment`.)
 - **G2** No sign-in. Anyone with the link can view and change everything.
 - **G3** Data is shared and updates on all devices in real time, with a sync status shown.
 - **G4** Light theme only.
