@@ -1,0 +1,10 @@
+{
+  "accounts": [
+    { "email": "admin@example.test", "password": "choose-a-test-password", "displayName": "Admin", "playerName": "", "appAdmin": true },
+    { "email": "member@example.test", "password": "choose-a-test-password", "displayName": "Member", "playerName": "", "appAdmin": false }
+  ],
+  "groupName": "Test Group",
+  "inviteCode": "TEST22",
+  "event": { "name": "Test Event", "start": "2026-01-01", "end": "2026-01-02" },
+  "notPlayingDots": []
+}

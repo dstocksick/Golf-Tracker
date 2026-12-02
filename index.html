@@ -67,7 +67,7 @@ header.top h1{color:#fff;margin:0;font-size:22px;}
 :root:not([data-theme="light"]) header.top h1{color:var(--sand)}
 header.top .sub{font-size:12.5px;opacity:.75;}
 nav.tabs{
-  display:flex; gap:2px; max-width:720px;margin:0 auto; padding:0 16px;
+  display:flex; justify-content:space-between; gap:0; max-width:720px;margin:0 auto; padding:0 6px;
   background:var(--fairway-2);
   color:var(--sand);
   overflow-x:auto;
@@ -75,7 +75,7 @@ nav.tabs{
 :root:not([data-theme="light"]) nav.tabs{background:var(--sand-2)}
 nav.tabs button{
   background:none;border:none;color:inherit;opacity:.65;
-  padding:10px 12px; font-size:13.5px; font-weight:600; cursor:pointer;
+  padding:11px 4px; font-size:13px; font-weight:600; cursor:pointer;
   border-bottom:2px solid transparent; white-space:nowrap;
 }
 nav.tabs button.active{opacity:1;border-bottom-color:var(--gold);}
@@ -97,8 +97,8 @@ main{padding-top:18px;}
 .btn.danger{background:var(--danger);color:#fff;}
 .btn.small{padding:6px 10px;font-size:13px;}
 .btn:disabled{opacity:.4;cursor:not-allowed;}
-input[type=text],input[type=number],input[type=date],select{
-  font-family:inherit; font-size:15px; padding:9px 10px; border-radius:var(--radius-sm);
+input[type=text],input[type=number],input[type=date],input[type=email],input[type=password],select{
+  font-family:inherit; font-size:16px; padding:9px 10px; border-radius:var(--radius-sm);
   border:1.5px solid var(--line); background:var(--card); color:var(--ink); width:100%;
 }
 .field{margin-bottom:12px;}
@@ -141,87 +141,46 @@ table.sc .sc-tot{font-weight:700;width:32px;}
 .badge.complete{background:var(--fairway);color:#fff;}
 :root:not([data-theme="light"]) .badge.complete{color:var(--paper)}
 .link-btn{background:none;border:none;color:var(--sky);font-weight:600;cursor:pointer;font-size:13px;padding:4px 0;}
+.btn.step{width:48px;height:48px;font-size:24px;padding:0;}
+.hole-chip{display:flex;flex-direction:column;align-items:center;gap:2px;background:none;border:1px solid var(--line);border-radius:var(--radius-sm);padding:4px 0;color:var(--ink);cursor:pointer;font-size:14px;}
+.hole-chip.on{border-color:var(--fairway);border-width:2px;background:var(--sand);}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px;}
+.tile{border:1px solid var(--line);border-radius:var(--radius-sm);padding:8px 6px;text-align:center;}
+.tile-value{font-size:19px;font-weight:700;}
+.tile-label{font-size:10.5px;opacity:.6;font-weight:600;line-height:1.25;}
+#testBadge{display:none;background:var(--gold);color:#fff;font-size:10px;font-weight:700;border-radius:999px;padding:2px 8px;margin-top:4px;}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 </head>
 <body>
 <header class="top">
   <div class="inner">
     <div>
-      <h1>The 2026 Lake Open</h1>
+      <h1 id="title">Golf Tracker</h1>
       <div class="sub">powered by Settle up Golf</div>
     </div>
-    <div class="sub" id="statusLine" style="text-align:right;">Loading…</div>
+    <div class="sub" style="text-align:right;"><div id="statusLine">Loading…</div><span id="testBadge">TEST COPY</span></div>
   </div>
 </header>
 <nav class="tabs" id="tabs"></nav>
 <div class="wrap"><main id="app"></main></div>
 
+<script src="functions/golf-math.js"></script>
+<script src="js/core.js"></script>
+<script src="js/account.js"></script>
+<script src="js/group.js"></script>
+<script src="js/events.js"></script>
+<script src="js/score.js"></script>
 <script>
-/* ---------- state ---------- */
-const firebaseConfig = {
-  apiKey: "AIzaSyC1y2xdbl6GPq3nNhufw0H9t699hDNPDk0",
-  authDomain: "golf-bet-tracker-cba58.firebaseapp.com",
-  projectId: "golf-bet-tracker-cba58",
-  storageBucket: "golf-bet-tracker-cba58.firebasestorage.app",
-  messagingSenderId: "121614929120",
-  appId: "1:121614929120:web:6091ed1ea8fb52c9885485"
-};
-let db = null;
-let players = [];   // {id,name}
-let rounds = [];    // {id, date, playerIds, roundPlayers:[{id,name}], scores:{pid:{gross,dots}}, complete}
-let courses = [];   // {id: courseKey(name), name, par:[18], strokeIndex:[18], tees:[{name, rating, slope, yardages:[18]}], playedTee}
-let route = { view: 'live-leaderboard', params: {} };
-
-const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-'+Date.now()+'-'+Math.random().toString(36).slice(2));
-function setStatus(msg){ document.getElementById('statusLine').textContent = msg; }
-
-/* ---------- db bootstrap ---------- */
-async function init(){
-  try{
-    firebase.initializeApp(firebaseConfig);
-    db = firebase.firestore();
-  }catch(e){ db = null; }
-  if(!db){ setStatus('Storage unavailable — changes won\'t be saved.'); }
-  else { setStatus('Synced'); subscribe(); }
-  render();
-}
-
-function subscribe(){
-  db.collection('players').onSnapshot(snap=>{
-    players = (snap.docs||[]).filter(d=>d.exists).map(d=>({id:d.id, ...d.data()}));
-    render();
-  }, ()=> setStatus('Sync error — reload to retry'));
-  db.collection('rounds').onSnapshot(snap=>{
-    rounds = (snap.docs||[]).filter(d=>d.exists).map(d=>({id:d.id, ...d.data()}));
-    rounds.sort((a,b)=> (b.date||'').localeCompare(a.date||''));
-    render();
-  }, ()=> setStatus('Sync error — reload to retry'));
-  db.collection('courses').onSnapshot(snap=>{
-    courses = (snap.docs||[]).filter(d=>d.exists).map(d=>({id:d.id, ...d.data()}));
-    render();
-  }, ()=> setStatus('Sync error — reload to retry'));
-}
-
-async function savePlayer(id, data){ if(!db) return; try{ await db.collection('players').doc(id).set(data); }catch(e){ setStatus('Could not save — try again'); } }
-async function deletePlayerDoc(id){ if(!db) return; try{ await db.collection('players').doc(id).delete(); }catch(e){ setStatus('Could not remove — try again'); } }
-async function saveRound(id, data){ if(!db) return; try{ await db.collection('rounds').doc(id).set(data); }catch(e){ setStatus('Could not save — try again'); } }
-// Field-level update for live/in-progress rounds so two people photographing different
-// teams at the same time can't clobber each other's writes with a whole-document overwrite.
-async function updateRoundFields(id, fields){ if(!db) return; try{ await db.collection('rounds').doc(id).update(fields); }catch(e){ setStatus('Could not save — try again'); } }
-async function deleteRoundDoc(id){ if(!db) return; try{ await db.collection('rounds').doc(id).delete(); }catch(e){ setStatus('Could not remove — try again'); } }
-async function saveCourse(id, data){ if(!db) return false; try{ await db.collection('courses').doc(id).set(data); return true; }catch(e){ setStatus('Could not save — try again'); return false; } }
-async function deleteCourseDoc(id){ if(!db) return; try{ await db.collection('courses').doc(id).delete(); }catch(e){ setStatus('Could not remove — try again'); } }
-
-function currentLiveRound(){ return rounds.find(r=>r.complete===false); }
-function finishedRounds(){ return rounds.filter(r=>r.complete!==false); }
-
 /* ---------- courses (linked to rounds by name, so past rounds pick up card info added later) ---------- */
 function courseKey(name){ return String(name||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,''); }
-function courseFor(name){ const k = courseKey(name); return k ? (courses.find(c=>c.id===k) || null) : null; }
+function courseIdOf(round){ return round ? (round.courseId || courseKey(round.course)) : ''; }
+function courseFor(name){ const k = courseKey(name); return k ? (courses.find(c=>c.id===k) || courses.find(c=>courseKey(c.name)===k) || null) : null; }
+function courseForRound(round){ const k = courseIdOf(round); return k ? (courses.find(c=>c.id===k) || null) : null; }
 function coursePar(course){ return course && Array.isArray(course.par) && course.par.length===18 && course.par.every(p=>p>0) ? course.par : null; }
-function roundPar(round){ return coursePar(courseFor(round && round.course)); }
+function roundPar(round){ return coursePar(courseForRound(round)); }
 function playedTee(course){
   const tees = (course && course.tees) || [];
   return tees.find(t=>t.name===course.playedTee) || tees[0] || null;
@@ -248,20 +207,18 @@ function courseSummaryText(course){
   }
   return parts.join(' · ');
 }
-// Every course name seen in rounds or saved course info, one entry per key.
+const courseLabel = c => [c.name, [c.city, c.state].filter(Boolean).join(', ')].filter(Boolean).join(' — ');
+// The shared course list, plus names from rounds that have no card yet.
 function knownCourses(){
   const byKey = {};
-  rounds.forEach(r=>{
-    const k = courseKey(r.course);
-    if(!k) return;
-    if(!byKey[k]) byKey[k] = {key:k, name:r.course.trim(), rounds:0};
+  courses.forEach(c=>{ byKey[c.id] = {key:c.id, name:c.name||c.id, label:courseLabel({...c, name:c.name||c.id}), hasCard:!!coursePar(c), rounds:0}; });
+  allRounds().forEach(r=>{
+    const k = courseIdOf(r);
+    if(!k || !r.course) return;
+    if(!byKey[k]) byKey[k] = {key:k, name:r.course.trim(), label:r.course.trim(), hasCard:false, rounds:0};
     byKey[k].rounds++;
   });
-  courses.forEach(c=>{
-    if(!byKey[c.id]) byKey[c.id] = {key:c.id, name:c.name||c.id, rounds:0};
-    else if(c.name) byKey[c.id].name = c.name;
-  });
-  return Object.values(byKey).sort((a,b)=>a.name.localeCompare(b.name));
+  return Object.values(byKey).sort((a,b)=>a.label.localeCompare(b.label));
 }
 function courseNamesDatalist(){
   const dl = el('datalist',{id:'courseNames'});
@@ -270,22 +227,29 @@ function courseNamesDatalist(){
 }
 
 /* ---------- routing ---------- */
-function go(view, params={}){ route = {view, params}; renderTabs(); render(); window.scrollTo(0,0); }
+function go(view, params={}){ route = {view, params}; render(); window.scrollTo(0,0); }
 
 function renderTabs(){
-  const tabs = [['live-leaderboard','Live Leaderboard'],['roster','Roster'],['new-round','Start Round'],['teams','Team Creation'],['team-results','Team Results'],['history','History'],['player-history','Player History'],['courses','Courses']];
   const elWrap = document.getElementById('tabs');
   elWrap.innerHTML = '';
-  const live = currentLiveRound();
+  elWrap.style.display = me ? '' : 'none';
+  const group = me ? currentGroup() : null;
+  document.getElementById('title').textContent = group ? group.name : 'Golf Tracker';
+  if(!me) return;
+  const live = liveRounds().length;
+  const tabs = [['home','Home'],['history','History'],['stats','Stats'],['events','Events'],['group','Group'],['courses','Courses'],['profile','Profile']];
+  const families = {
+    home:['home','new-round','live','score'], history:['history','round-summary','player-round','team-results'],
+    events:['events','event'], group:['group','teams'], courses:['courses','course-edit']
+  };
   tabs.forEach(([id,label])=>{
     const b = document.createElement('button');
     b.textContent = label;
-    if(id==='live-leaderboard' && live){
+    if(id==='home' && live){
       b.appendChild(document.createTextNode(' '));
       b.appendChild(el('span',{style:'display:inline-block;width:7px;height:7px;border-radius:999px;background:var(--gold);'}));
     }
-    const group = (id==='history') ? ['history','round-summary','player-round'] : (id==='courses') ? ['courses','course-edit'] : [id];
-    if(group.includes(route.view)) b.classList.add('active');
+    if((families[id]||[id]).includes(route.view)) b.classList.add('active');
     b.onclick = ()=> go(id);
     elWrap.appendChild(b);
   });
@@ -368,26 +332,13 @@ function suggestTeams(playerIds, numTeams){
   return teams;
 }
 
-function computeDots(round){
-  const totals = {};
-  round.playerIds.forEach(pid=>{ totals[pid] = Number((round.scores[pid]||{}).dots)||0; });
-  const settlements = [];
-  const ids = round.playerIds;
-  for(let i=0;i<ids.length;i++){
-    for(let j=i+1;j<ids.length;j++){
-      const a=ids[i], b=ids[j];
-      const diff = totals[a]-totals[b];
-      if(diff===0) continue;
-      const amount = Math.abs(diff)*0.25;
-      if(diff>0) settlements.push({owes:b, owed:a, amount});
-      else settlements.push({owes:a, owed:b, amount});
-    }
-  }
-  return {totals, settlements};
-}
 
+// Current name if the player is still in a group; otherwise the name saved on the round.
 function nameOf(round, pid){
-  const rp = (round.roundPlayers||[]).find(p=>p.id===pid);
+  const data = round && round.groupId && groupData[round.groupId];
+  const current = data && data.players.find(p=>p.id===pid);
+  if(current) return current.name;
+  const rp = ((round && round.roundPlayers)||[]).find(p=>p.id===pid);
   if(rp) return rp.name;
   const p = players.find(p=>p.id===pid);
   return p ? p.name : 'Unknown';
@@ -399,7 +350,6 @@ function scoreOf(round, pid){
 }
 
 /* ---------- scorecard photo import ---------- */
-const PARSE_SCORECARD_URL = 'https://us-central1-golf-bet-tracker-cba58.cloudfunctions.net/parseScorecard';
 
 function fileToBase64(file){
   return new Promise((resolve, reject)=>{
@@ -413,7 +363,8 @@ function fileToBase64(file){
 function matchRosterPlayer(name){
   if(!name) return null;
   const norm = String(name).trim().toLowerCase();
-  return players.find(p=>p.name.trim().toLowerCase()===norm) || null;
+  const same = v => String(v||'').trim().toLowerCase()===norm;
+  return players.find(p=>same(p.scorecardName)) || players.find(p=>same(p.name)) || null;
 }
 
 // Given a batch of fully-unnamed rows from one photo, try to match them by row order
@@ -452,7 +403,7 @@ async function importScorecardPhoto(file, st){
     const range = HOLE_RANGE_INFO[rangeKey];
     const resp = await fetch(PARSE_SCORECARD_URL, {
       method:'POST',
-      headers:{'Content-Type':'application/json'},
+      headers: await parseHeaders(),
       body: JSON.stringify({imageBase64: base64, mimeType: file.type||'image/jpeg', rosterNames: players.map(p=>p.name), holeRange: rangeKey})
     });
     const json = await resp.json();
@@ -490,29 +441,37 @@ async function importScorecardPhoto(file, st){
 }
 
 /* ---------- views ---------- */
+const VIEWS = {
+  home: renderHome, 'new-round': renderStartRound, live: renderLiveLeaderboard, score: renderScore,
+  'edit-round': renderEditRound, history: renderHistory, 'round-summary': renderRoundSummary,
+  'player-round': renderPlayerRound, 'team-results': renderTeamResults, stats: renderStats,
+  events: renderEvents, event: renderEvent, group: renderGroup, teams: renderTeams,
+  courses: renderCourses, 'course-edit': renderCourseEdit, profile: renderProfile
+};
+
 function render(){
+  refreshDerived();
   renderTabs();
   const app = document.getElementById('app');
+  // A background sync redraws the page; put the cursor back where it was.
+  const active = document.activeElement;
+  const focusId = active && active.id && app.contains(active) ? active.id : null;
+  const caret = focusId && typeof active.selectionStart==='number' ? active.selectionStart : null;
   app.innerHTML = '';
   try{
-    if(route.view==='roster') return renderRoster(app);
-    if(route.view==='new-round') return renderNewRound(app);
-    if(route.view==='live-leaderboard') return renderLiveLeaderboard(app);
-    if(route.view==='teams') return renderTeams(app);
-    if(route.view==='team-results') return renderTeamResults(app);
-    if(route.view==='history') return renderHistory(app);
-    if(route.view==='player-history') return renderPlayerHistory(app);
-    if(route.view==='round-summary') return renderRoundSummary(app);
-    if(route.view==='player-round') return renderPlayerRound(app);
-    if(route.view==='courses') return renderCourses(app);
-    if(route.view==='course-edit') return renderCourseEdit(app);
-    renderRoster(app);
+    if(!me) renderAuth(app);
+    else (VIEWS[route.view] || renderHome)(app);
   }catch(err){
+    console.error(err);
     app.innerHTML = '';
     app.appendChild(el('div',{class:'card'},[
       el('div',{style:'font-weight:700;margin-bottom:6px;'},'Something went wrong displaying this page.'),
-      el('button',{class:'btn secondary',onclick:()=>go('roster')},'Back to Roster')
+      el('button',{class:'btn secondary',onclick:()=>go('home')},'Back to Home')
     ]));
+  }
+  if(focusId){
+    const again = document.getElementById(focusId);
+    if(again){ again.focus(); if(caret!==null){ try{ again.setSelectionRange(caret, caret); }catch(e){} } }
   }
 }
 
@@ -544,40 +503,6 @@ function confirmAction(key, label, onConfirm, confirmText){
   return el('button',{class:'link-btn',style:'color:var(--danger);',onclick:(e)=>{ e.stopPropagation(); pending.add(key); render(); }}, label);
 }
 
-function renderRoster(app){
-  const card = el('div',{class:'card'});
-  card.appendChild(el('h3',{},'Add a player'));
-  const inp = el('input',{type:'text',id:'newPlayerName',placeholder:'Player name'});
-  const form = el('div',{class:'row',style:'gap:8px;'},[
-    inp,
-    el('button',{class:'btn',onclick:async()=>{
-      const name = inp.value.trim();
-      if(!name) return;
-      await savePlayer(uid(), {name});
-      inp.value='';
-    }},'Add')
-  ]);
-  card.appendChild(form);
-  app.appendChild(card);
-
-  const listCard = el('div',{class:'card'});
-  listCard.appendChild(el('h3',{},'Roster'));
-  if(!players.length){
-    listCard.appendChild(el('div',{class:'empty'},'No players yet. Add your group above.'));
-  } else {
-    players.slice().sort((a,b)=>a.name.localeCompare(b.name)).forEach(p=>{
-      const avg = playerAvg(p.id);
-      listCard.appendChild(el('div',{class:'player-line'},[
-        el('div',{},[
-          el('div',{style:'font-weight:600;'},p.name),
-          el('div',{class:'muted'}, avg!==null ? `Avg ${avg.toFixed(1)}` : 'No rounds yet')
-        ]),
-        confirmAction('player:'+p.id, 'Remove', ()=>deletePlayerDoc(p.id))
-      ]));
-    });
-  }
-  app.appendChild(listCard);
-}
 
 function renderImportReview(app, st){
   const rev = st.importReview;
@@ -698,7 +623,7 @@ async function importScorecardPhotoLive(file, ls, round){
     const range = HOLE_RANGE_INFO[rangeKey];
     const resp = await fetch(PARSE_SCORECARD_URL, {
       method:'POST',
-      headers:{'Content-Type':'application/json'},
+      headers: await parseHeaders(),
       body: JSON.stringify({imageBase64: base64, mimeType: file.type||'image/jpeg', rosterNames: players.map(p=>p.name), holeRange: rangeKey})
     });
     const json = await resp.json();
@@ -994,86 +919,11 @@ function defaultHoleRange(st){
   return 'front';
 }
 
-function renderStartRoundForm(app){
-  if(!window.__startRoundState) window.__startRoundState = { course:'', date: new Date().toISOString().slice(0,10), error:null };
-  const ss = window.__startRoundState;
-
-  const card = el('div',{class:'card'});
-  card.appendChild(el('h3',{},'Start a round'));
-  card.appendChild(el('div',{class:'small-note',style:'margin-bottom:10px;'},'Just the basics to get going — players and teams fill in as each team\'s scorecard photo comes in on the Live Leaderboard tab.'));
-  // Tappable known courses (card on file first) plus free typing for a new name. Typing
-  // only refreshes the buttons and note below, so the phone keyboard stays up.
-  const courseInput = el('input',{type:'text',placeholder:'Pick below or type a course name',autocomplete:'off'});
-  courseInput.value = ss.course;
-  const chipsWrap = el('div',{style:'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;'});
-  const note = el('div',{class:'small-note',style:'margin-top:8px;'});
-  const known = knownCourses().map(c=>({ ...c, info: courseSummaryText(courseFor(c.name)) }))
-    .sort((a,b)=> (b.info?1:0)-(a.info?1:0) || a.name.localeCompare(b.name));
-  const refreshPicker = ()=>{
-    const key = courseKey(ss.course);
-    const q = (ss.course||'').trim().toLowerCase();
-    chipsWrap.innerHTML = '';
-    known.filter(c=> !q || c.key===key || c.name.toLowerCase().includes(q)).forEach(c=>{
-      const picked = c.key===key;
-      chipsWrap.appendChild(el('button',{type:'button',class: picked ? 'btn small' : 'btn ghost small',style:'text-align:left;',onclick:()=>{
-        ss.course = picked ? '' : c.name;
-        courseInput.value = ss.course;
-        refreshPicker();
-      }}, [c.name, c.info ? el('span',{style:'opacity:.65;font-weight:500;margin-left:6px;'}, 'Par '+sumArr(coursePar(courseFor(c.name)))) : null]));
-    });
-    const info = key ? courseSummaryText(courseFor(ss.course)) : null;
-    note.textContent = !key ? '' : (info ? '✓ Card on file: '+info : 'No card for this course yet — you can add it later in Courses.');
-    note.style.color = info ? 'var(--fairway)' : '';
-    note.style.opacity = info ? '1' : '';
-  };
-  courseInput.oninput = e=>{ ss.course = e.target.value; refreshPicker(); };
-  refreshPicker();
-  card.appendChild(el('div',{class:'field'},[el('label',{},'Course'), courseInput, chipsWrap, note]));
-  const dateInput = el('input',{type:'date'});
-  dateInput.value = ss.date;
-  dateInput.onchange = e=> ss.date = e.target.value;
-  card.appendChild(el('div',{class:'field',style:'margin-bottom:0;'},[el('label',{},'Round date'), dateInput]));
-  app.appendChild(card);
-
-  if(ss.error) app.appendChild(el('div',{style:'color:var(--danger);font-weight:600;font-size:13.5px;margin-bottom:8px;text-align:center;'}, ss.error));
-  app.appendChild(el('button',{class:'btn',style:'width:100%;',onclick: async()=>{
-    if(currentLiveRound()){ ss.error = 'A round is already in progress.'; render(); return; }
-    ss.error = null;
-    const roundId = uid();
-    // Use the saved spelling when the typed name matches a known course.
-    const match = knownCourses().find(c=>c.key===courseKey(ss.course));
-    const courseName = match ? match.name : (ss.course||'').trim();
-    await saveRound(roundId, { date: ss.date, course: courseName, playerIds:[], roundPlayers:[], scores:{}, complete:false });
-    window.__startRoundState = null;
-    go('live-leaderboard');
-  }},'Start round'));
-}
-
-function renderNewRound(app){
-  if(players.length<2){
-    app.appendChild(el('div',{class:'card'},el('div',{class:'empty'},'Add at least two players to the roster first.')));
-    return;
-  }
-  if(!window.__newRoundState){
-    window.__newRoundState = blankNewRoundState();
-  }
+function renderEditRound(app){
   const st = window.__newRoundState;
-
-  if(!st.editingId){
-    const live = currentLiveRound();
-    if(live){
-      app.appendChild(el('div',{class:'card'},[
-        el('h3',{},'Round in progress'),
-        el('div',{class:'small-note',style:'margin-bottom:10px;'}, `${live.course ? live.course+' — ' : ''}${live.date} is already underway. Finish that round on Live Leaderboard before starting a new one.`),
-        el('button',{class:'btn',onclick:()=>go('live-leaderboard')},'Go to Live Leaderboard')
-      ]));
-      return;
-    }
-    renderStartRoundForm(app);
-    return;
-  }
-
-  const isCompletingLive = !!(currentLiveRound() && currentLiveRound().id===st.editingId);
+  const target = st && findRound(st.editingId);
+  if(!target){ app.appendChild(el('div',{class:'card'},[el('div',{class:'empty'},'Pick a round to edit from History.'), el('button',{class:'btn',onclick:()=>go('history')},'History')])); return; }
+  const isCompletingLive = target.complete===false;
   if(!st.holeRange) st.holeRange = defaultHoleRange(st);
 
   const importCard = el('div',{class:'card'});
@@ -1118,6 +968,10 @@ function renderNewRound(app){
   dateInput.value = st.date;
   dateInput.onchange = e=> st.date = e.target.value;
   dateCard.appendChild(el('div',{class:'field',style:'margin-bottom:0;'},[el('label',{},'Round date'), dateInput]));
+  if(currentEvents().length){
+    dateCard.appendChild(el('div',{class:'field',style:'margin:12px 0 0;'},[el('label',{},'Event'),
+      selectOf([['','None'], ...currentEvents().map(e=>[e.id,e.name])], st.eventId||'', v=>{ st.eventId = v; })]));
+  }
   app.appendChild(dateCard);
 
   if(st.importReview){ renderImportReview(app, st); }
@@ -1131,7 +985,11 @@ function renderNewRound(app){
   ]);
   card.appendChild(header);
 
-  players.slice().sort((a,b)=>a.name.localeCompare(b.name)).forEach(p=>{
+  const dotsOn = moneyOf(target).dotsOn;
+  // Group players, plus anyone saved on the round who has since left the group.
+  const listed = players.map(p=>({id:p.id, name:p.name}));
+  (target.roundPlayers||[]).forEach(p=>{ if(!listed.some(x=>x.id===p.id)) listed.push(p); });
+  listed.sort((a,b)=>a.name.localeCompare(b.name)).forEach(p=>{
     const rowEl = el('div',{class:'entry-row'});
     const entry = st.entries[p.id] || {};
     const teamSel = el('select',{class:'team-select'});
@@ -1182,6 +1040,9 @@ function renderNewRound(app){
     rowEl.appendChild(grInput);
 
     card.appendChild(rowEl);
+    if(dotsOn && st.selected.has(p.id)){
+      card.appendChild(checkRow('Not playing dots', !!entry.noDots, v=>{ st.entries[p.id] = {...st.entries[p.id], noDots:v}; }));
+    }
 
     if(st.holeEdit && st.holeEdit.pid===p.id && st.selected.has(p.id)){
       const he = st.holeEdit;
@@ -1209,15 +1070,22 @@ function renderNewRound(app){
     if(ids.length<2){ st.error = 'Check in at least two players.'; render(); return; }
     const missing = ids.filter(pid => st.entries[pid]===undefined || st.entries[pid].gross===undefined || st.entries[pid].gross==='');
     if(missing.length){ st.error = 'Enter a gross score for every checked-in player.'; render(); return; }
-    const roundId = st.editingId || uid();
-    const roundPlayers = ids.map(pid=>({id:pid, name:(players.find(p=>p.id===pid)||{}).name||'?'}));
+    const roundId = st.editingId;
+    const roundPlayers = ids.map(pid=>({id:pid, name:(listed.find(p=>p.id===pid)||{}).name||'?'}));
     const scores = {};
     ids.forEach(pid=>{
-      scores[pid] = { gross: Number(st.entries[pid].gross), dots: Number(st.entries[pid].dots)||0, greenies: Number(st.entries[pid].greenies)||0 };
-      if(Array.isArray(st.entries[pid].holes)) scores[pid].holes = st.entries[pid].holes;
-      if(st.entries[pid].team) scores[pid].team = Number(st.entries[pid].team);
+      const e = st.entries[pid];
+      // Keep extras (putts, fairways, penalties) recorded hole by hole.
+      const next = {...((target.scores||{})[pid]||{}), gross: Number(e.gross), dots: Number(e.dots)||0, greenies: Number(e.greenies)||0, noDots: !!e.noDots};
+      if(Array.isArray(e.holes)) next.holes = e.holes;
+      if(e.team) next.team = Number(e.team); else delete next.team;
+      scores[pid] = next;
     });
-    await saveRound(roundId, { date: st.date, course: (st.course||'').trim(), playerIds: ids, roundPlayers, scores, complete:true });
+    const name = (st.course||'').trim();
+    const match = knownCourses().find(c=>c.name.toLowerCase()===name.toLowerCase());
+    const courseId = name===(target.course||'') ? courseIdOf(target) : (match ? match.key : courseKey(name));
+    const ok = await updateRoundFields(roundId, { date: st.date, course: name, courseId, eventId: st.eventId || null, playerIds: ids, roundPlayers, scores, complete:true });
+    if(!ok){ st.error = 'That could not be saved.'; render(); return; }
     window.__newRoundState = null;
     go('round-summary', {id: roundId});
   };
@@ -1259,120 +1127,6 @@ function validHoles(h){
   return Array.isArray(h) && h.length===18 && h.every(v=>Number(v)>0);
 }
 
-function computeTeamResults(round){
-  const ids = round.playerIds||[];
-  const holesOf = pid => (round.scores && round.scores[pid] && round.scores[pid].holes);
-
-  const byTeam = {};
-  const noTeam = [];
-  ids.forEach(pid=>{
-    const t = round.scores[pid] && round.scores[pid].team;
-    if(t) (byTeam[t] = byTeam[t]||[]).push(pid); else noTeam.push(pid);
-  });
-  const nums = Object.keys(byTeam).map(Number).sort((a,b)=>a-b);
-  if(nums.length<2) return {status:'no-teams'};
-
-  // Per hole, per team: the lowest valid (>0) score among that team's players who have a
-  // value for that hole so far. A hole only counts toward the running totals once every
-  // team has at least one player's value for it -- this lets a round in progress show a
-  // live partial result (through however many holes are actually known) using the exact
-  // same logic that produces the final result once all 18 holes are in for everyone.
-  const teamHoleLow = {};
-  nums.forEach(num=>{ teamHoleLow[num] = Array(18).fill(null); });
-  for(let h=0; h<18; h++){
-    nums.forEach(num=>{
-      const vals = byTeam[num]
-        .map(pid=>{ const hs=holesOf(pid); const v = hs && Number(hs[h]); return v>0 ? v : null; })
-        .filter(v=>v!==null);
-      teamHoleLow[num][h] = vals.length ? Math.min(...vals) : null;
-    });
-  }
-  const knownHoles = [];
-  for(let h=0; h<18; h++){ if(nums.every(num=>teamHoleLow[num][h]!==null)) knownHoles.push(h); }
-  if(!knownHoles.length) return {status:'needs-holes'};
-
-  const teams = nums.map(num=>{
-    const lows = Array.from({length:18}, (_,h)=>{
-      if(teamHoleLow[num][h]===null) return null;
-      const score = teamHoleLow[num][h];
-      return { score, who: byTeam[num].filter(pid=>{ const hs=holesOf(pid); return hs && Number(hs[h])===score; }) };
-    });
-    const sumKnown = (from,to)=> knownHoles.filter(h=>h>=from && h<to).reduce((s,h)=>s+lows[h].score,0);
-    return { num, players: byTeam[num], lows, front: sumKnown(0,9), back: sumKnown(9,18), total: sumKnown(0,18), skins: [] };
-  });
-  let tiedHoles = 0;
-  knownHoles.forEach(h=>{
-    const best = Math.min(...teams.map(t=>t.lows[h].score));
-    const winners = teams.filter(t=>t.lows[h].score===best);
-    if(winners.length===1) winners[0].skins.push(h+1); else tiedHoles++;
-  });
-  return {status:'ok', teams, tiedHoles, noTeam, knownHolesCount: knownHoles.length, complete: knownHoles.length===18};
-}
-
-function computeBets(round, res){
-  const BUY_IN = 5, REFUND = 2, GREENIE_PER_PLAYER = 0.25;
-  const roundToQuarter = x=> Math.round(x/0.25)*0.25;
-  const ids = round.playerIds||[];
-  const n = ids.length;
-  const greenieValue = GREENIE_PER_PLAYER * n;
-  const pot = BUY_IN * n;
-
-  const lowest = Math.min(...res.teams.map(t=>t.total));
-  const leaders = res.teams.filter(t=>t.total===lowest);
-  const winner = leaders.length===1 ? leaders[0] : null;
-  const refundTotal = winner ? winner.players.length * REFUND : 0;
-  const greenieOf = pid => Number(round.scores[pid].greenies)||0;
-  const greenieCount = ids.reduce((s,pid)=>s+greenieOf(pid),0);
-  const greenieTotal = greenieCount * greenieValue;
-  const remaining = pot - refundTotal - greenieTotal;
-  const totalSkins = res.teams.reduce((s,t)=>s+t.skins.length,0);
-  const skinValue = totalSkins ? remaining / totalSkins : 0;
-
-  // Refund ($2 increments) and greenies ($0.25 x player count) are always already exact
-  // multiples of a quarter. Only the skins split can land on an odd fraction, so round each
-  // player's exact skin share to the nearest quarter, then hand out (or claw back) whatever
-  // quarters are left over to whoever's rounded furthest from their exact share -- the
-  // standard largest-remainder method -- so the skins total always lands exactly on
-  // `remaining` and every payout stays a clean quarter.
-  const exactSkinOf = pid=>{
-    if(!totalSkins) return remaining / n;
-    const team = res.teams.find(t=>t.players.includes(pid));
-    return team ? skinValue * team.skins.length / team.players.length : 0;
-  };
-  const skinShares = ids.map(pid=>{ const exact = exactSkinOf(pid); const rounded = roundToQuarter(exact); return {pid, exact, rounded}; });
-  const sumRounded = skinShares.reduce((s,x)=>s+x.rounded,0);
-  let diffQuarters = Math.round((remaining - sumRounded)/0.25);
-  const byRemainder = skinShares.map((x,i)=>({i, remainder: x.exact-x.rounded})).sort((a,b)=> diffQuarters>0 ? b.remainder-a.remainder : a.remainder-b.remainder);
-  for(let k=0;k<Math.abs(diffQuarters);k++){ skinShares[byRemainder[k].i].rounded += diffQuarters>0 ? 0.25 : -0.25; }
-  const skinOf = {};
-  skinShares.forEach(x=> skinOf[x.pid] = x.rounded);
-
-  const rows = ids.map(pid=>{
-    const team = res.teams.find(t=>t.players.includes(pid));
-    const refund = winner && team===winner ? REFUND : 0;
-    const greenie = roundToQuarter(greenieOf(pid) * greenieValue);
-    const skins = skinOf[pid];
-    const payout = roundToQuarter(refund + greenie + skins);
-    return { pid, team: team ? team.num : null, refund, greenie, skins, payout, net: roundToQuarter(payout - BUY_IN) };
-  }).sort((a,b)=> (a.team||99)-(b.team||99) || nameOf(round,a.pid).localeCompare(nameOf(round,b.pid)));
-
-  const sum = k => roundToQuarter(rows.reduce((s,r)=>s+r[k],0));
-  const totals = { refund: sum('refund'), greenie: sum('greenie'), skins: sum('skins'), payout: sum('payout'), net: sum('net') };
-  const $ = x => '$' + x.toFixed(2);
-  const steps = [
-    `Pot: ${n} players × $${BUY_IN} = ${$(pot)}`,
-    winner
-      ? `Winning team refund: Team ${winner.num} (${winner.players.length} members × $${REFUND}) = ${$(refundTotal)}`
-      : 'Team score tied: no refund paid',
-    `Greenies: ${greenieCount} × ${$(greenieValue)} ($0.25 × ${n} players) = ${$(greenieTotal)}`,
-    `Remaining for skins: ${$(remaining)}`,
-    totalSkins
-      ? `Skin value: ${$(remaining)} ÷ ${totalSkins} skins = ${$(skinValue)} (${res.teams.map(t=>`Team ${t.num}: ${t.skins.length}`).join(', ')}), rounded to the nearest quarter so payouts add up exactly`
-      : `No skins earned: ${$(remaining)} split evenly among all ${n} players, rounded to the nearest quarter`
-  ];
-  const roundingNote = Math.abs(totals.payout - pot) > 0.005 ? `Payouts differ from the pot by ${$(Math.abs(totals.payout - pot))} due to rounding.` : '';
-  return { rows, sum: totals, steps, roundingNote };
-}
 
 function renderTeamResults(app){
   const rlist = finishedRounds();
@@ -1380,9 +1134,8 @@ function renderTeamResults(app){
     app.appendChild(el('div',{class:'card'},el('div',{class:'empty'},'No completed rounds yet — finish a round to see results here.')));
     return;
   }
-  if(!window.__teamResultsState) window.__teamResultsState = {roundId:null, open:{bets:true, holes:false}};
-  const st = window.__teamResultsState;
-  const round = rlist.find(r=>r.id===st.roundId) || rlist[0];
+  const st = formState('__teamResultsState', ()=>({open:{bets:true, holes:false}}));
+  const round = rlist.find(r=>r.id===route.params.id) || rlist[0];
 
   const pickCard = el('div',{class:'card'});
   pickCard.appendChild(el('h3',{},'Team Results'));
@@ -1392,11 +1145,11 @@ function renderTeamResults(app){
     if(r.id===round.id) o.selected = true;
     sel.appendChild(o);
   });
-  sel.onchange = e=>{ st.roundId = e.target.value; render(); };
+  sel.onchange = e=>{ go('team-results',{id:e.target.value}); };
   pickCard.appendChild(el('div',{class:'field',style:'margin-bottom:0;'},[el('label',{},'Round'), sel]));
   app.appendChild(pickCard);
 
-  const res = computeTeamResults(round);
+  const res = teamResultsOf(round);
   if(res.status!=='ok'){
     const msg = res.status==='no-teams'
       ? 'This round needs at least two teams. Set the Team column by editing the round.'
@@ -1442,7 +1195,8 @@ function renderTeamResults(app){
     return d;
   };
 
-  const bets = computeBets(round, res);
+  const bets = betsOf(round, res);
+  if(bets){
   const money = n=> n.toFixed(2);
   const signed = n=> (n<0 ? '−' : '+') + Math.abs(n).toFixed(2);
   const cell = (txt, style)=> el('td',{style:'padding:6px 2px;white-space:nowrap;' + (style||'')}, txt);
@@ -1460,9 +1214,10 @@ function renderTeamResults(app){
   });
   bTable.appendChild(el('tr',{style:'font-weight:700;'},[cell('Total'), cell(''), cell(money(bets.sum.refund)), cell(money(bets.sum.greenie)), cell(money(bets.sum.skins)), cell(money(bets.sum.payout)), cell(signed(bets.sum.net))]));
   const bWrap = el('div',{style:'overflow-x:auto;'}, bTable);
-  const betKids = [calc, bWrap, el('div',{class:'small-note',style:'margin-top:6px;'},'Amounts in dollars. Net = payout minus the $5 buy-in.')];
+  const betKids = [calc, bWrap, el('div',{class:'small-note',style:'margin-top:6px;'},'Amounts in dollars. Net = payout minus the buy-in.')];
   if(bets.roundingNote) betKids.push(el('div',{class:'small-note',style:'margin-top:8px;'}, bets.roundingNote));
   app.appendChild(collapsible('Betting payouts', 'bets', betKids));
+  }
 
   const holeCard = el('div',{});
   holeCard.appendChild(el('div',{class:'small-note',style:'margin-bottom:8px;'},'Lowest score on each team per hole. A filled score means that team won the hole (a skin).'));
@@ -1495,24 +1250,37 @@ function renderTeamResults(app){
 }
 
 function renderLiveLeaderboard(app){
-  const round = currentLiveRound();
-  if(!round){
-    app.appendChild(el('div',{class:'card'},[
-      el('div',{class:'empty'},'No round in progress.'),
-      el('button',{class:'btn',style:'width:100%;margin-top:10px;',onclick:()=>go('new-round')},'Start a round')
-    ]));
+  const round = findRound(route.params.id);
+  if(!round || round.deletedAt){
+    app.appendChild(el('div',{class:'card'},[el('div',{class:'empty'},'That round is not available.'), el('button',{class:'btn',style:'width:100%;',onclick:()=>go('home')},'Home')]));
     return;
   }
-  if(!window.__liveState) window.__liveState = blankLiveImportState();
+  if(round.complete!==false){ go('round-summary',{id:round.id}); return; }
+  if(!window.__liveState || window.__liveState.roundId!==round.id) window.__liveState = {...blankLiveImportState(), roundId:round.id};
   const ls = window.__liveState;
   if(!ls.holeRange) ls.holeRange = defaultHoleRangeLive(round);
 
   const headCard = el('div',{class:'card'});
   headCard.appendChild(el('h3',{style:'margin:0;'}, round.course ? `${round.date} — ${round.course}` : round.date));
-  headCard.appendChild(el('div',{class:'small-note'},'Live round — scores update here as photos come in.'));
-  const liveCourseInfo = courseSummaryText(courseFor(round.course));
+  headCard.appendChild(el('div',{class:'small-note'},'Live round — scores update here for everyone in the group.'));
+  const liveCourseInfo = courseSummaryText(courseForRound(round));
   if(liveCourseInfo) headCard.appendChild(el('div',{class:'small-note'}, liveCourseInfo));
+  const event = round.eventId ? eventById(round.eventId) : null;
+  if(event) headCard.appendChild(el('div',{class:'small-note'}, 'Event: '+event.name));
   app.appendChild(headCard);
+
+  const myPid = myPlayerId(round.groupId);
+  app.appendChild(el('button',{class:'btn',style:'width:100%;margin-bottom:14px;',onclick:async()=>{
+    if(!(round.playerIds||[]).includes(myPid)){
+      const ok = await updateRoundFields(round.id, {
+        playerIds: firebase.firestore.FieldValue.arrayUnion(myPid),
+        roundPlayers: firebase.firestore.FieldValue.arrayUnion({id:myPid, name:(players.find(p=>p.id===myPid)||{}).name || myName()}),
+        ['scores.'+myPid]: {holes:Array(18).fill(0), gross:0}
+      });
+      if(!ok) return;
+    }
+    go('score',{id:round.id, pid:myPid});
+  }},'Enter my score hole by hole'));
 
   const importCard = el('div',{class:'card'});
   importCard.appendChild(el('h3',{style:'margin:0 0 8px;'},'Import from scorecard photo'));
@@ -1620,9 +1388,25 @@ function renderLiveLeaderboard(app){
       ? 'Tap a name to edit that player\'s scores or team. Sorted by score to par for the holes each player has in so far.'
       : 'Tap a name to edit that player\'s scores or team. Scores aren\'t directly comparable until everyone\'s played the same number of holes. Add this course\'s card on the Courses tab to see scores to par.'));
   }
+  const absent = players.filter(p=>!ids.includes(p.id)).sort((a,b)=>a.name.localeCompare(b.name));
+  if(absent.length){
+    indCard.appendChild(el('div',{style:'margin-top:10px;'}, selectOf([['','Add a player…'], ...absent.map(p=>[p.id,p.name])], '', pid=>{
+      if(!pid) return;
+      updateRoundFields(round.id, {
+        playerIds: firebase.firestore.FieldValue.arrayUnion(pid),
+        roundPlayers: firebase.firestore.FieldValue.arrayUnion({id:pid, name:absent.find(p=>p.id===pid).name}),
+        ['scores.'+pid]: {holes:Array(18).fill(0), gross:0}
+      });
+    })));
+  }
   app.appendChild(indCard);
 
   app.appendChild(el('button',{class:'btn secondary',style:'width:100%;',onclick:()=>{ editRound(round); }},'Review & complete round'));
+  const canCancel = !Object.keys(round.scores||{}).length && (round.ownerId===me.uid || isGroupAdmin(round.groupId));
+  if(canCancel) app.appendChild(el('div',{style:'text-align:center;margin-top:12px;'},
+    confirmAction('cancel:'+round.id, 'Cancel this round', async()=>{ if(await deleteRoundDoc(round.id)) go('home'); }, 'Cancel round?')));
+  else if(isGroupAdmin(round.groupId)) app.appendChild(el('div',{style:'text-align:center;margin-top:12px;'},
+    confirmAction('cancel:'+round.id, 'Remove this round', async()=>{ if(await updateRoundFields(round.id,{deletedAt:new Date().toISOString()})) go('home'); }, 'Remove? It can be restored for 30 days.')));
 }
 
 function renderTeams(app){
@@ -1719,21 +1503,41 @@ function renderTeams(app){
 }
 
 function renderHistory(app){
-  app.appendChild(el('h3',{style:'margin-bottom:8px;'},'Round History'));
-  const rlist = finishedRounds();
+  const group = currentGroup();
+  const st = formState('__historyState', ()=>({tab:'group'}));
+  const tab = group ? st.tab : 'mine';
+  if(group) app.appendChild(el('div',{style:'display:flex;gap:8px;margin-bottom:14px;'},[['group','Group rounds'],['mine','My personal rounds']].map(([v,label])=>
+    el('button',{class: tab===v ? 'btn small' : 'btn ghost small', style:'flex:1;', onclick:()=>{ st.tab = v; render(); }}, label))));
+
+  if(tab==='mine'){
+    const mine = personalRounds.filter(r=>r.complete!==false);
+    const card = el('div',{class:'card'});
+    if(!mine.length) card.appendChild(el('div',{class:'empty'},'No personal rounds yet.'));
+    mine.forEach(r=>card.appendChild(el('div',{class:'player-line round-item',onclick:()=>openRound(r)},[
+      el('div',{},[el('div',{style:'font-weight:600;'}, `${r.date} — ${r.course||'No course'}`),
+        el('div',{class:'muted'}, `Score ${scoreOf(r,r.ownerId).gross}${r.sharedGroupId ? ' · shared' : ' · private'}`)]),
+      el('span',{class:'muted'},'›')
+    ])));
+    app.appendChild(card);
+    return;
+  }
+
+  const shared = sharedRounds().filter(r=>r.ownerId!==me.uid || true);
+  const rlist = [...finishedRounds(), ...shared].sort(byDateDesc);
   if(!rlist.length){
-    app.appendChild(el('div',{class:'card'},el('div',{class:'empty'},'No completed rounds yet — start one from the Start Round tab.')));
+    app.appendChild(el('div',{class:'card'},el('div',{class:'empty'},'No completed rounds yet — start one from Home.')));
     return;
   }
   if(!window.__historyExpanded) window.__historyExpanded = new Set();
   const expanded = window.__historyExpanded;
   rlist.forEach(r=>{
     try{
+      const personal = r.type==='personal';
       const isOpen = expanded.has(r.id);
       const card = el('div',{class:'card'});
       const titleLine = r.course ? `${r.date} — ${r.course}` : r.date;
-      const hasTeams = (r.playerIds||[]).some(pid=>scoreOf(r,pid).team);
-      const tr = hasTeams ? computeTeamResults(r) : null;
+      const hasTeams = !personal && (r.playerIds||[]).some(pid=>(r.scores[pid]||{}).team);
+      const tr = hasTeams ? teamResultsOf(r) : null;
       let winnerNum = null, resultText = '', shortResult = '';
       if(tr && tr.status==='ok' && tr.complete){
         const byTotal = tr.teams.slice().sort((a,b)=>a.total-b.total);
@@ -1753,87 +1557,109 @@ function renderHistory(app){
       } else if(tr){
         resultText = 'Team winner needs hole by hole scores for every team member.';
       }
-      const headerRow = el('div',{class:'row round-item',onclick:()=>{ if(isOpen) expanded.delete(r.id); else expanded.add(r.id); render(); }},[
+      const event = r.eventId ? eventById(r.eventId) : null;
+      const sub = personal ? `Personal · ${nameOf(r, r.playerIds[0])}` : `${(r.playerIds||[]).length} players` + (shortResult ? ` · ${shortResult}` : '');
+      card.appendChild(el('div',{class:'row round-item',onclick:()=>{ if(isOpen) expanded.delete(r.id); else expanded.add(r.id); render(); }},[
         el('div',{},[
           el('div',{style:'font-weight:700;'}, titleLine),
-          el('div',{class:'muted'}, `${(r.playerIds||[]).length} players` + (shortResult ? ` · ${shortResult}` : ''))
+          el('div',{class:'muted'}, sub + (event ? ' · '+event.name : ''))
         ]),
         el('span',{class:'muted'}, isOpen ? '▲' : '▼')
-      ]);
-      card.appendChild(headerRow);
+      ]));
       if(isOpen){
         const table = el('table',{class:'results',style:'margin-top:10px;'});
-        table.appendChild(el('tr',{},[el('th',{},'Player'), ...(hasTeams ? [el('th',{},'Team')] : []), el('th',{},'Gross'), el('th',{},'Dots')]));
-        (r.playerIds||[]).slice().sort((a,b)=>(scoreOf(r,a).gross)-(scoreOf(r,b).gross)).forEach(pid=>{
-          const t = scoreOf(r,pid).team;
-          const teamCell = el('td',{},[t ? 'Team '+t : '–', (t && t===winnerNum) ? el('span',{class:'badge complete',style:'margin-left:6px;'},'Winner') : null]);
-          const nameCell = Array.isArray(scoreOf(r,pid).holes)
+        table.appendChild(el('tr',{},[el('th',{},'Player'), ...(hasTeams ? [el('th',{},'Team')] : []), el('th',{},'Gross'), ...(personal ? [] : [el('th',{},'Dots')])]));
+        const grossOf = pid => scoreOf(r,pid).gross || 999;
+        (r.playerIds||[]).slice().sort((a,b)=>grossOf(a)-grossOf(b)).forEach(pid=>{
+          const s = (r.scores||{})[pid] || {};
+          const teamCell = el('td',{},[s.team ? 'Team '+s.team : '–', (s.team && s.team===winnerNum) ? el('span',{class:'badge complete',style:'margin-left:6px;'},'Winner') : null]);
+          const nameCell = Array.isArray(s.holes)
             ? el('button',{class:'link-btn',style:'font-size:inherit;text-align:left;',onclick:(e)=>{ e.stopPropagation(); go('player-round',{id:r.id, pid}); }}, nameOf(r,pid))
             : nameOf(r,pid);
-          table.appendChild(el('tr',{},[el('td',{},nameCell), ...(hasTeams ? [teamCell] : []), el('td',{},String(scoreOf(r,pid).gross)), el('td',{},String(scoreOf(r,pid).dots))]));
+          table.appendChild(el('tr',{},[el('td',{},nameCell), ...(hasTeams ? [teamCell] : []), el('td',{}, s.former ? '–' : String(scoreOf(r,pid).gross)), ...(personal ? [] : [el('td',{}, s.former ? '–' : String(s.dots||0))])]));
         });
         card.appendChild(table);
         if(resultText) card.appendChild(el('div',{style:'margin-top:8px;font-weight:600;font-size:14px;'}, resultText));
-        card.appendChild(el('div',{style:'margin-top:12px;display:flex;gap:16px;'},[
-          el('button',{class:'link-btn',onclick:(e)=>{ e.stopPropagation(); go('round-summary',{id:r.id}); }},'View payouts & teams'),
-          el('button',{class:'link-btn',onclick:(e)=>{ e.stopPropagation(); editRound(r); }},'Edit'),
-          confirmAction('round:'+r.id, 'Delete', async()=>{ expanded.delete(r.id); await deleteRoundDoc(r.id); })
-        ]));
+        if(!personal){
+          card.appendChild(el('div',{style:'margin-top:12px;display:flex;gap:16px;flex-wrap:wrap;'},[
+            el('button',{class:'link-btn',onclick:()=>go('round-summary',{id:r.id})},'Payouts'),
+            hasTeams ? el('button',{class:'link-btn',onclick:()=>go('team-results',{id:r.id})},'Team results') : null
+          ]));
+        }
       }
       app.appendChild(card);
     }catch(err){
+      console.error(err);
       app.appendChild(el('div',{class:'card'},[
         el('div',{style:'font-weight:700;'}, r.date || 'Round'),
-        el('div',{class:'muted'},'This round has incomplete data and couldn\'t be displayed.'),
-        confirmAction('round:'+r.id, 'Delete', async()=>{ await deleteRoundDoc(r.id); })
+        el('div',{class:'muted'},'This round has incomplete data and couldn\'t be displayed.')
       ]));
     }
   });
 }
 
-function renderPlayerHistory(app){
-  const rlist = finishedRounds();
-  if(!rlist.length || !players.length){
-    app.appendChild(el('div',{class:'card'},el('div',{class:'empty'},'No completed rounds yet — start one from the Start Round tab.')));
+function renderStats(app){
+  const group = currentGroup();
+  const st = formState('__statsState', ()=>({tab:'me'}));
+  const tab = group ? st.tab : 'me';
+  if(group) app.appendChild(el('div',{style:'display:flex;gap:8px;margin-bottom:14px;'},[['me','My game'],['group','Compare group']].map(([v,label])=>
+    el('button',{class: tab===v ? 'btn small' : 'btn ghost small', style:'flex:1;', onclick:()=>{ st.tab = v; render(); }}, label))));
+  if(tab==='me') renderMyStats(app);
+  else renderGroupStats(app);
+}
+
+function renderGroupStats(app){
+  // Group rounds, plus personal rounds that members chose to share (filed under their group player).
+  const g = currentGroup();
+  const shared = sharedRounds().map(r=>{
+    const pid = g.playerOf && g.playerOf[r.ownerId];
+    if(!pid) return null;
+    return {...r, groupId:g.id, playerIds:[pid], roundPlayers:[{id:pid, name:r.roundPlayers[0].name}], scores:{[pid]: r.scores[r.ownerId]}};
+  }).filter(Boolean);
+  const chronological = [...finishedRounds(), ...shared].sort((a,b)=> (a.date||'').localeCompare(b.date||''));
+  if(!chronological.length){
+    app.appendChild(el('div',{class:'card'},el('div',{class:'empty'},'No completed rounds yet.')));
     return;
   }
-  const chronological = rlist.slice().sort((a,b)=> (a.date||'').localeCompare(b.date||''));
   const pCard = el('div',{class:'card'});
+  pCard.appendChild(el('h3',{style:'margin-top:0;'},'Scores'));
   const scrollWrap = el('div',{style:'overflow-x:auto;'});
   const ptable = el('table',{class:'results',style:'white-space:nowrap;'});
-  const headRow = el('tr',{},[el('th',{},'Player')]);
-  chronological.forEach(r=> headRow.appendChild(el('th',{}, r.course ? r.course : r.date)));
-  headRow.appendChild(el('th',{},'Total'));
-  headRow.appendChild(el('th',{},'Average'));
+  const headRow = el('tr',{},[el('th',{},'Player'), el('th',{style:'padding-right:10px;'},'Avg')]);
+  const newest = chronological.slice().reverse();
+  newest.forEach(r=> headRow.appendChild(el('th',{style:'padding-right:10px;'}, [el('div',{}, r.course || r.date), el('div',{style:'font-weight:500;'}, r.date.slice(5))])));
   ptable.appendChild(headRow);
-  const withTotals = players.map(p=>{
-    let sum=0, count=0;
-    chronological.forEach(r=>{
-      const sc = r.scores && r.scores[p.id];
-      if(sc && typeof sc.gross==='number'){ sum+=sc.gross; count++; }
-    });
-    return {p, sum, count};
-  });
-  withTotals.sort((a,b)=>{
-    if(a.count===0 && b.count===0) return a.p.name.localeCompare(b.p.name);
-    if(a.count===0) return 1;
-    if(b.count===0) return -1;
-    return a.sum-b.sum;
-  });
-  withTotals.forEach(({p,sum,count})=>{
-    const tr = el('tr',{},[el('td',{style:'font-weight:600;'}, p.name)]);
-    chronological.forEach(r=>{
-      const sc = r.scores && r.scores[p.id];
-      tr.appendChild(el('td',{}, sc ? String(sc.gross) : '—'));
-    });
-    tr.appendChild(el('td',{style:'font-weight:700;'}, count ? String(sum) : '—'));
-    tr.appendChild(el('td',{style:'font-weight:700;'}, count ? (sum/count).toFixed(1) : '—'));
+  const grossFor = (r,pid)=>{ const sc = r.scores && r.scores[pid]; return sc && typeof sc.gross==='number' && sc.gross>0 && (!Array.isArray(sc.holes) || validHoles(sc.holes)) ? sc.gross : null; };
+  players.map(p=>{
+    const all = chronological.map(r=>grossFor(r,p.id)).filter(v=>v!==null);
+    return {p, avg: all.length ? sumArr(all)/all.length : null};
+  }).sort((a,b)=> (a.avg===null)-(b.avg===null) || a.avg-b.avg || a.p.name.localeCompare(b.p.name)).forEach(({p,avg})=>{
+    const tr = el('tr',{},[el('td',{style:'font-weight:600;padding-right:10px;'}, p.name), el('td',{style:'font-weight:700;padding-right:10px;'}, avg===null ? '—' : avg.toFixed(1))]);
+    newest.forEach(r=>{ const v = grossFor(r,p.id); tr.appendChild(el('td',{}, v===null ? '—' : String(v))); });
     ptable.appendChild(tr);
   });
   scrollWrap.appendChild(ptable);
   pCard.appendChild(scrollWrap);
   app.appendChild(pCard);
   renderScoringVsPar(app, chronological);
+
+  const extras = players.map(p=>({p, x: extraStats(chronological.filter(r=>(r.playerIds||[]).includes(p.id)).map(round=>({round, pid:p.id})))}))
+    .filter(({x})=>x.puttRounds || x.fairways || x.girHoles);
+  if(extras.length){
+    const card = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'},'Putting and accuracy')]);
+    const t = el('table',{class:'results',style:'font-size:13px;'});
+    t.appendChild(el('tr',{},[el('th',{},'Player'), el('th',{},'Putts'), el('th',{},'Fairways'), el('th',{},'GIR'), el('th',{},'Pen.')]));
+    const pct = (n,d)=> d ? Math.round(100*n/d)+'%' : '–';
+    extras.forEach(({p,x})=>t.appendChild(el('tr',{},[
+      el('td',{style:'font-weight:600;'}, p.name),
+      el('td',{}, x.puttRounds ? (x.putts/x.puttRounds).toFixed(1) : '–'),
+      el('td',{}, pct(x.fairwayHit,x.fairways)),
+      el('td',{}, pct(x.gir,x.girHoles)),
+      el('td',{}, x.penaltyRounds ? (x.penalties/x.penaltyRounds).toFixed(1) : '–')
+    ])));
+    card.appendChild(t);
+    app.appendChild(card);
+  }
 }
 
 // Per player, over every full 18 played on a course with par saved: average to par,
@@ -1904,7 +1730,7 @@ function scoreMarkClass(score, par){
 }
 
 function renderPlayerRound(app){
-  const round = rounds.find(r=>r.id===route.params.id);
+  const round = findRound(route.params.id);
   const pid = route.params.pid;
   if(!round || !(round.playerIds||[]).includes(pid)){ app.appendChild(el('div',{class:'card'},'Round not found.')); return; }
   const s = scoreOf(round,pid);
@@ -1915,7 +1741,7 @@ function renderPlayerRound(app){
   card.appendChild(el('button',{class:'link-btn',style:'margin-bottom:6px;',onclick:()=>go('history')},'‹ History'));
   card.appendChild(el('h3',{style:'margin:0;'}, nameOf(round,pid)));
   card.appendChild(el('div',{class:'muted',style:'margin-bottom:6px;'}, round.course ? `${round.date} — ${round.course}` : round.date));
-  const courseInfo = courseSummaryText(courseFor(round.course));
+  const courseInfo = courseSummaryText(courseForRound(round));
   if(courseInfo) card.appendChild(el('div',{class:'small-note',style:'margin:0 0 8px;'}, courseInfo));
 
   const played = holes.filter(h=>h>0).length;
@@ -1953,19 +1779,38 @@ function renderPlayerRound(app){
     card.appendChild(el('div',{class:'small-note'},'No par saved for this course yet — add the card in the Courses tab to see birdies and bogeys marked.'));
   }
   app.appendChild(card);
+
+  const mine = round.type==='personal' ? round.ownerId===me.uid : pid===myPlayerId(round.groupId);
+  const canEdit = !round.locked && (mine || (round.type==='team' && (round.ownerId===me.uid || isGroupAdmin(round.groupId))));
+  if(canEdit) app.appendChild(el('button',{class:'btn secondary',style:'width:100%;margin-bottom:12px;',onclick:()=>go('score',{id:round.id, pid})},'Edit hole by hole'));
+  if(round.type==='personal' && mine){
+    const group = currentGroup();
+    if(group) app.appendChild(el('div',{class:'card'},[checkRow('Share this round with '+((groupOf(round.sharedGroupId)||group).name), !!round.sharedGroupId,
+      v=>updateRoundFields(round.id,{sharedGroupId: v ? group.id : null}))]));
+    app.appendChild(el('div',{style:'text-align:center;'}, confirmAction('round:'+round.id, 'Delete this round', async()=>{ if(await deleteRoundDoc(round.id)) go('history'); }, 'Delete permanently?')));
+  }
+  if(round.type==='team' && mine){
+    app.appendChild(el('div',{style:'text-align:center;'}, confirmAction('removeme:'+round.id, 'Remove me from this round', async()=>{
+      try{ await api('removeMeFromRound',{roundId:round.id}); go('history'); }
+      catch(e){ setStatus(e.message); }
+    }, 'Erase your scores here? This cannot be undone.')));
+  }
 }
 
 function renderRoundSummary(app){
-  const round = rounds.find(r=>r.id===route.params.id);
-  if(!round){ app.appendChild(el('div',{class:'card'},'Round not found.')); return; }
-  const dots = computeDots(round);
+  const round = findRound(route.params.id);
+  if(!round || round.deletedAt){ app.appendChild(el('div',{class:'card'},'Round not found.')); return; }
+  const dots = dotsOf(round);
+  const money = moneyOf(round);
 
   const head = el('div',{class:'card'});
+  const canEdit = !round.locked && (round.ownerId===me.uid || isGroupAdmin(round.groupId));
   head.appendChild(el('div',{class:'row'},[
     el('h3',{style:'margin:0;'}, round.course ? `${round.date} — ${round.course}` : round.date),
-    el('button',{class:'btn ghost small',onclick:()=>editRound(round)},'Edit scores')
+    canEdit ? el('button',{class:'btn ghost small',onclick:()=>editRound(round)},'Edit scores') : null
   ]));
-  const sumCourseInfo = courseSummaryText(courseFor(round.course));
+  if(round.locked) head.appendChild(el('div',{class:'small-note'},'A player deleted their data, so these results are locked as they were.'));
+  const sumCourseInfo = courseSummaryText(courseForRound(round));
   if(sumCourseInfo) head.appendChild(el('div',{class:'small-note',style:'margin-bottom:6px;'}, sumCourseInfo));
   const sumPar = roundPar(round);
   // To par only for a full 18; partial hole data would understate it.
@@ -1973,100 +1818,101 @@ function renderRoundSummary(app){
   const showToPar = round.playerIds.some(pid=>fullToPar(pid)!==null);
   const scoreTable = el('table',{class:'results'});
   scoreTable.appendChild(el('tr',{},[el('th',{},'Player'), el('th',{},'Gross'), ...(showToPar ? [el('th',{},'To par')] : []), el('th',{},'Dots')]));
-  round.playerIds.slice().sort((a,b)=> (scoreOf(round,a).gross)-(scoreOf(round,b).gross)).forEach(pid=>{
+  round.playerIds.slice().sort((a,b)=> (scoreOf(round,a).gross||999)-(scoreOf(round,b).gross||999)).forEach(pid=>{
     const tp = fullToPar(pid);
-    scoreTable.appendChild(el('tr',{},[el('td',{},nameOf(round,pid)), el('td',{},String(scoreOf(round,pid).gross)), ...(showToPar ? [el('td',{}, tp===null ? '–' : toParText(tp))] : []), el('td',{},String(scoreOf(round,pid).dots))]));
+    const raw = (round.scores||{})[pid] || {};
+    scoreTable.appendChild(el('tr',{},[el('td',{},nameOf(round,pid)), el('td',{}, raw.former ? '–' : String(scoreOf(round,pid).gross)), ...(showToPar ? [el('td',{}, tp===null ? '–' : toParText(tp))] : []), el('td',{}, raw.former || raw.noDots ? '–' : String(raw.dots||0))]));
   });
   head.appendChild(scoreTable);
   app.appendChild(head);
 
-  const dotsCard = el('div',{class:'card'});
-  dotsCard.appendChild(el('h3',{},'Dot payouts'));
-  const ordered = round.playerIds.slice().sort((a,b)=>dots.totals[b]-dots.totals[a]);
-  ordered.forEach(pid=>{
-    dotsCard.appendChild(el('div',{style:'margin-top:10px;'},[
-      el('div',{style:'font-weight:700;'}, `${nameOf(round,pid)} — ${dots.totals[pid]} dots`)
-    ]));
-    const mine = dots.settlements.filter(s=>s.owes===pid || s.owed===pid)
-      .slice()
-      .sort((a,b)=>{
-        const otherA = a.owes===pid ? a.owed : a.owes;
-        const otherB = b.owes===pid ? b.owed : b.owes;
-        return dots.totals[otherB]-dots.totals[otherA];
-      });
-    if(!mine.length){
-      dotsCard.appendChild(el('div',{class:'muted',style:'padding:4px 0;'},'Even with everyone.'));
-    } else {
-      const ul = el('ul',{class:'settlement-list'});
-      mine.forEach(s=>{
-        if(s.owes===pid) ul.appendChild(el('li',{},[document.createTextNode('Owes '), el('span',{class:'money-neg'},fmt$(s.amount)), document.createTextNode(' to '+nameOf(round,s.owed))]));
-        else ul.appendChild(el('li',{},[document.createTextNode('Owed '), el('span',{class:'money-pos'},fmt$(s.amount)), document.createTextNode(' by '+nameOf(round,s.owes))]));
-      });
-      dotsCard.appendChild(ul);
-    }
-  });
-  app.appendChild(dotsCard);
+  if(money.dotsOn){
+    const dotsCard = el('div',{class:'card'});
+    dotsCard.appendChild(el('h3',{},'Dot payouts'));
+    const ordered = dots.ids.slice().sort((a,b)=>dots.totals[b]-dots.totals[a]);
+    ordered.forEach(pid=>{
+      dotsCard.appendChild(el('div',{style:'margin-top:10px;'},[el('div',{style:'font-weight:700;'}, `${nameOf(round,pid)} — ${dots.totals[pid]} dots`)]));
+      const mine = dots.settlements.filter(s=>s.owes===pid || s.owed===pid)
+        .slice()
+        .sort((a,b)=> dots.totals[b.owes===pid ? b.owed : b.owes] - dots.totals[a.owes===pid ? a.owed : a.owes]);
+      if(!mine.length){
+        dotsCard.appendChild(el('div',{class:'muted',style:'padding:4px 0;'},'Even with everyone.'));
+      } else {
+        const ul = el('ul',{class:'settlement-list'});
+        mine.forEach(s=>{
+          if(s.owes===pid) ul.appendChild(el('li',{},[document.createTextNode('Owes '), el('span',{class:'money-neg'},fmt$(s.amount)), document.createTextNode(' to '+nameOf(round,s.owed))]));
+          else ul.appendChild(el('li',{},[document.createTextNode('Owed '), el('span',{class:'money-pos'},fmt$(s.amount)), document.createTextNode(' by '+nameOf(round,s.owes))]));
+        });
+        dotsCard.appendChild(ul);
+      }
+    });
+    app.appendChild(dotsCard);
+  }
 
-  if(!window.__pendingConfirm) window.__pendingConfirm = new Set();
-  const delKey = 'round:'+round.id;
-  if(window.__pendingConfirm.has(delKey)){
-    app.appendChild(el('div',{style:'display:flex;gap:10px;margin-top:6px;'},[
-      el('button',{class:'btn danger',style:'flex:1;',onclick:async()=>{ window.__pendingConfirm.delete(delKey); await deleteRoundDoc(round.id); go('history'); }},'Yes, delete permanently'),
-      el('button',{class:'btn ghost',style:'flex:1;',onclick:()=>{ window.__pendingConfirm.delete(delKey); render(); }},'Cancel')
-    ]));
-  } else {
-    app.appendChild(el('button',{class:'btn danger',style:'width:100%;margin-top:6px;',onclick:()=>{ window.__pendingConfirm.add(delKey); render(); }},'Delete round'));
+  if(isGroupAdmin(round.groupId)){
+    app.appendChild(el('div',{style:'text-align:center;margin-top:6px;'}, confirmAction('round:'+round.id, 'Remove this round', async()=>{
+      if(await updateRoundFields(round.id,{deletedAt:new Date().toISOString()})) go('history');
+    }, 'Remove? It can be restored for 30 days.')));
   }
 }
 
+
 /* ---------- courses tab ---------- */
 function renderCourses(app){
-  const addCard = el('div',{class:'card'});
-  addCard.appendChild(el('h3',{},'Courses'));
-  addCard.appendChild(el('div',{class:'small-note',style:'margin-bottom:10px;'},'Par, hole handicaps, tees and yardages for each course. Rounds link to a course by name, so card info added here also applies to rounds already played.'));
-  const inp = el('input',{type:'text',placeholder:'Add a course not played yet'});
-  addCard.appendChild(el('div',{class:'row',style:'gap:8px;'},[
-    inp,
-    el('button',{class:'btn',onclick:()=>{
-      const name = inp.value.trim();
-      if(!courseKey(name)) return;
-      openCourseEditor(courseKey(name), name);
-    }},'Add')
-  ]));
-  app.appendChild(addCard);
-
-  const list = knownCourses();
+  const st = formState('__courseAddState', ()=>({name:'', city:'', state:'', search:''}));
+  const list = knownCourses().filter(c=>!st.search || c.label.toLowerCase().includes(st.search.toLowerCase()));
   const listCard = el('div',{class:'card'});
-  if(!list.length){
-    listCard.appendChild(el('div',{class:'empty'},'No courses yet.'));
-  } else {
-    list.forEach(c=>{
-      const info = courseSummaryText(courseFor(c.name));
-      listCard.appendChild(el('div',{class:'player-line round-item',onclick:()=>openCourseEditor(c.key, c.name)},[
-        el('div',{},[
-          el('div',{style:'font-weight:600;'}, c.name),
-          el('div',{class:'muted'}, (c.rounds ? `${c.rounds} round${c.rounds===1?'':'s'}` : 'No rounds yet') + ' · ' + (info || 'No card info yet'))
-        ]),
-        el('span',{class:'muted'},'›')
-      ]));
-    });
-  }
+  listCard.appendChild(el('h3',{style:'margin-top:0;'},'Courses'));
+  listCard.appendChild(el('div',{class:'small-note',style:'margin-bottom:10px;'},'One list shared by everyone. Card info added here also applies to rounds already played.'));
+  const search = boundInput(st,'search',{placeholder:'Search courses'});
+  search.addEventListener('input', ()=>render());
+  listCard.appendChild(search);
+  if(!list.length) listCard.appendChild(el('div',{class:'empty'},'No courses found.'));
+  list.forEach(c=>{
+    const info = courseSummaryText(courses.find(x=>x.id===c.key));
+    listCard.appendChild(el('div',{class:'player-line round-item',onclick:()=>openCourseEditor(c.key, c.name)},[
+      el('div',{},[
+        el('div',{style:'font-weight:600;'}, c.label),
+        el('div',{class:'muted'}, (c.rounds ? `${c.rounds} round${c.rounds===1?'':'s'}` : 'No rounds yet') + ' · ' + (info || 'No card info yet'))
+      ]),
+      el('span',{class:'muted'},'›')
+    ]));
+  });
   app.appendChild(listCard);
+
+  const addCard = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'},'Add a course')]);
+  addCard.appendChild(field('Course name', boundInput(st,'name')));
+  addCard.appendChild(el('div',{style:'display:flex;gap:8px;'},[
+    el('div',{style:'flex:2;min-width:0;'}, field('City', boundInput(st,'city'))),
+    el('div',{style:'flex:1;min-width:0;'}, field('State', boundInput(st,'state',{maxlength:'20'})))
+  ]));
+  addCard.appendChild(el('button',{class:'btn',onclick:()=>{
+    const name = st.name.trim(), city = st.city.trim(), state = st.state.trim();
+    if(!courseKey(name)) return;
+    const same = courses.find(c=>courseKey(c.name)===courseKey(name) && courseKey(c.city)===courseKey(city) && courseKey(c.state)===courseKey(state));
+    // The same name elsewhere gets its own entry.
+    const taken = courses.some(c=>c.id===courseKey(name));
+    const id = same ? same.id : (taken ? courseKey(`${name} ${city} ${state}`) : courseKey(name));
+    delete window.__courseAddState;
+    openCourseEditor(id, name, {city, state});
+  }},'Add course'));
+  app.appendChild(addCard);
 }
 
 function blankCourseDraft(name){
   return { name, par: Array(18).fill(0), strokeIndex: Array(18).fill(0), tees: [], playedTee: '' };
 }
 
-function openCourseEditor(key, name){
+function openCourseEditor(key, name, place){
   const saved = courses.find(c=>c.id===key);
-  const draft = saved ? JSON.parse(JSON.stringify({ ...blankCourseDraft(name), ...saved })) : blankCourseDraft(name);
+  const draft = saved ? JSON.parse(JSON.stringify({ ...blankCourseDraft(name), ...saved })) : {...blankCourseDraft(name), ...(place||{})};
   draft.par = eighteenHoles(draft.par);
   draft.strokeIndex = eighteenHoles(draft.strokeIndex);
   draft.tees = (draft.tees||[]).map(t=>({ name: t.name||'', rating: t.rating||null, slope: t.slope||null, yardages: eighteenHoles(t.yardages) }));
   delete draft.id;
   const showTee = Math.max(0, draft.tees.findIndex(t=>t.name===draft.playedTee));
-  window.__courseEditState = { key, draft, showTee, holeRange:'front', importStatus:null, importError:null, notes:'', error:null, message:null, exists: !!saved };
+  const canEdit = !saved || saved.createdBy===me.uid || isAppAdmin;
+  window.__courseEditState = { key, draft, showTee, holeRange:'front', importStatus:null, importError:null, notes:'', error:null, message:null, exists: !!saved, canEdit };
   go('course-edit');
 }
 
@@ -2096,7 +1942,7 @@ async function importCourseCard(file, cs){
     const range = HOLE_RANGE_INFO[cs.holeRange] || HOLE_RANGE_INFO.full;
     const resp = await fetch(PARSE_SCORECARD_URL, {
       method:'POST',
-      headers:{'Content-Type':'application/json'},
+      headers: await parseHeaders(),
       body: JSON.stringify({imageBase64: base64, mimeType: file.type||'image/jpeg', holeRange: cs.holeRange, mode:'course'})
     });
     const json = await resp.json();
@@ -2118,7 +1964,7 @@ function renderCourseEdit(app){
   const cs = window.__courseEditState;
   if(!cs){ go('courses'); return; }
   const d = cs.draft;
-  const playedHere = rounds.filter(r=>courseKey(r.course)===cs.key).map(r=>r.date).sort();
+  const playedHere = allRounds().filter(r=>courseIdOf(r)===cs.key).map(r=>r.date).sort();
 
   const head = el('div',{class:'card'});
   head.appendChild(el('div',{class:'row'},[
@@ -2126,6 +1972,13 @@ function renderCourseEdit(app){
     el('button',{class:'btn ghost small',onclick:()=>{ window.__courseEditState = null; go('courses'); }},'Back')
   ]));
   head.appendChild(el('div',{class:'small-note'}, playedHere.length ? 'Rounds here: '+playedHere.join(', ') : 'No rounds here yet.'));
+  if(!cs.canEdit) head.appendChild(el('div',{class:'small-note',style:'color:var(--gold);opacity:1;'},'Only the person who added this course, or an app admin, can save changes.'));
+  head.appendChild(el('div',{style:'display:flex;gap:8px;margin-top:10px;'},[['city','City',2],['state','State',1]].map(([k,label,flex])=>{
+    const input = el('input',{type:'text'});
+    input.value = d[k] || '';
+    input.addEventListener('input', ()=>{ d[k] = input.value; });
+    return el('div',{style:`flex:${flex};min-width:0;`}, field(label, input));
+  })));
   app.appendChild(head);
 
   // Scan
@@ -2248,24 +2101,29 @@ function renderCourseEdit(app){
   app.appendChild(holeCard);
 
   if(cs.error) app.appendChild(el('div',{style:'color:var(--danger);font-weight:600;font-size:13.5px;margin-bottom:8px;text-align:center;'}, cs.error));
-  app.appendChild(el('button',{class:'btn',style:'width:100%;',onclick: async()=>{
+  if(cs.canEdit) app.appendChild(el('button',{class:'btn',style:'width:100%;',onclick: async()=>{
     cs.error = null;
     const tees = d.tees.filter(t=>t.name.trim());
-    if(tees.length && !tees.some(t=>t.name===d.playedTee)){ cs.error = 'Pick the tees your group plays.'; render(); return; }
+    if(tees.length && !tees.some(t=>t.name===d.playedTee)){ cs.error = 'Pick the usual tees.'; render(); return; }
     // Repeats are allowed across the two nines (27-hole courses number each nine on its
     // own), just not within one nine.
     const nineDupes = [d.strokeIndex.slice(0,9), d.strokeIndex.slice(9)].some(n=>{ const v = n.filter(x=>x>0); return new Set(v).size!==v.length; });
     if(d.strokeIndex.some(v=>v>18) || nineDupes){ cs.error = 'Hole handicaps must be 1 to 18, with no repeats within the same nine.'; render(); return; }
+    const saved = courses.find(c=>c.id===cs.key);
     const data = {
       name: d.name,
+      city: (d.city||'').trim(),
+      state: (d.state||'').trim(),
+      createdBy: saved ? (saved.createdBy||null) : me.uid,
       par: d.par.map(v=>Number(v)||0),
       strokeIndex: d.strokeIndex.map(v=>Number(v)||0),
       tees: tees.map(t=>({ name: t.name.trim(), rating: Number(t.rating)||null, slope: Number(t.slope)||null, yardages: t.yardages.map(v=>Number(v)||0) })),
       playedTee: d.playedTee || ''
     };
     if(await saveCourse(cs.key, data)){ window.__courseEditState = null; go('courses'); }
+    else { cs.error = 'That could not be saved.'; render(); }
   }},'Save course'));
-  if(cs.exists){
+  if(cs.exists && cs.canEdit){
     app.appendChild(el('div',{style:'text-align:center;margin-top:12px;'}, confirmAction('course:'+cs.key, 'Delete card info', async()=>{ await deleteCourseDoc(cs.key); window.__courseEditState = null; go('courses'); }, 'Delete card info?')));
   }
 }
@@ -2283,6 +2141,7 @@ function editRound(round){
     })),
     date: round.date,
     course: round.course || '',
+    eventId: round.eventId || '',
     editingId: round.id,
     error: null,
     importStatus: null,
@@ -2290,7 +2149,8 @@ function editRound(round){
     importReview: null,
     nextTeam: Math.max(0, ...round.playerIds.map(pid=>(scoreOf(round,pid).team||0))) + 1
   };
-  go('new-round');
+  round.playerIds.forEach(pid=>{ const s = (round.scores||{})[pid]; if(s && s.noDots) window.__newRoundState.entries[pid].noDots = true; });
+  go('edit-round');
 }
 
 init();

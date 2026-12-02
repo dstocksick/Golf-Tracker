@@ -5,3 +5,9 @@ scorecard*.jpeg
 scorecard*.jpg
 scorecard*.png
 scorecard-test-data*.json
+.emulator-data/
+scripts/seed-accounts.json
+.secret.local
+Links.jpeg
+Old Kinderhook.jpg
+deer-chase-scorecard.png

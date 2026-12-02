@@ -1,7 +1,11 @@
 const {onRequest} = require("firebase-functions/v2/https");
 const {defineSecret} = require("firebase-functions/params");
 
+const {handleApi, verifyUser, useDailyAllowance} = require("./api");
+
 const geminiApiKey = defineSecret("GEMINI_API_KEY");
+
+exports.api = onRequest({cors: true, timeoutSeconds: 120}, handleApi);
 
 const GEMINI_MODEL = "gemini-3.6-flash";
 
@@ -108,9 +112,17 @@ exports.parseScorecard = onRequest(
         return;
       }
 
-      const {imageBase64, mimeType, rosterNames, model, temperature, holeRange, mode} = req.body || {};
+      const {imageBase64, mimeType, rosterNames, holeRange, mode} = req.body || {};
       if (!imageBase64) {
         res.status(400).json({error: "imageBase64 is required"});
+        return;
+      }
+      // Signed-in users only, with a daily cap: every read costs real money.
+      try {
+        const token = await verifyUser(req);
+        await useDailyAllowance(token.uid);
+      } catch (e) {
+        res.status(e.status || 500).json({error: e.status ? e.message : "Could not check your sign-in."});
         return;
       }
       const range = HOLE_RANGES[holeRange] || HOLE_RANGES.full;
@@ -119,7 +131,6 @@ exports.parseScorecard = onRequest(
         buildCoursePrompt(range) :
         buildPrompt(Array.isArray(rosterNames) ? rosterNames : [], range);
 
-      const modelToUse = model || GEMINI_MODEL;
       const body = {
         contents: [{
           parts: [
@@ -130,13 +141,13 @@ exports.parseScorecard = onRequest(
         generationConfig: {
           responseMimeType: "application/json",
           responseSchema: isCourse ? COURSE_SCHEMA : RESPONSE_SCHEMA,
-          temperature: typeof temperature === "number" ? temperature : 0,
+          temperature: 0,
         },
       };
 
       try {
         const apiRes = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${modelToUse}:generateContent?key=${geminiApiKey.value()}`,
+            `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${geminiApiKey.value()}`,
             {
               method: "POST",
               headers: {"Content-Type": "application/json"},

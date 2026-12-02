@@ -1,0 +1,254 @@
+/* Scoring and money rules shared by the web app (<script src>) and the Cloud
+   Functions (require). Pure functions only: no DOM, no database. */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else Object.assign(root, api);
+}(typeof self !== "undefined" ? self : this, function () {
+  const DEFAULT_MONEY = {
+    potOn: true, buyIn: 5, refund: 2,
+    greeniesOn: true, greenie: 0.25,
+    dotsOn: true, dot: 0.25,
+  };
+
+  // Money settings are copied onto a round when it is created, so later changes
+  // to a group's values never rewrite past results.
+  function moneyOf(round) {
+    return Object.assign({}, DEFAULT_MONEY, (round && round.money) || {});
+  }
+
+  function roundName(round, pid) {
+    const rp = (round.roundPlayers || []).find((p) => p.id === pid);
+    return rp ? rp.name : "";
+  }
+
+  // Pairwise settlement of the difference in dots between every pair of players
+  // who are in the dots game.
+  function computeDots(round) {
+    const money = moneyOf(round);
+    const totals = {};
+    const ids = money.dotsOn ?
+      (round.playerIds || []).filter((pid) => !((round.scores || {})[pid] || {}).noDots) :
+      [];
+    ids.forEach((pid) => {
+      totals[pid] = Number(((round.scores || {})[pid] || {}).dots) || 0;
+    });
+    const settlements = [];
+    for (let i = 0; i < ids.length; i++) {
+      for (let j = i + 1; j < ids.length; j++) {
+        const a = ids[i];
+        const b = ids[j];
+        const diff = totals[a] - totals[b];
+        if (diff === 0) continue;
+        const amount = Math.abs(diff) * money.dot;
+        if (diff > 0) settlements.push({owes: b, owed: a, amount});
+        else settlements.push({owes: a, owed: b, amount});
+      }
+    }
+    return {totals, settlements, ids};
+  }
+
+  function computeTeamResults(round) {
+    const ids = round.playerIds || [];
+    const holesOf = (pid) => (round.scores && round.scores[pid] && round.scores[pid].holes);
+
+    const byTeam = {};
+    const noTeam = [];
+    ids.forEach((pid) => {
+      const t = round.scores && round.scores[pid] && round.scores[pid].team;
+      if (t) (byTeam[t] = byTeam[t] || []).push(pid);
+      else noTeam.push(pid);
+    });
+    const nums = Object.keys(byTeam).map(Number).sort((a, b) => a - b);
+    if (nums.length < 2) return {status: "no-teams"};
+
+    // Per hole, per team: the lowest score among the team's players. A hole only
+    // counts once every team has a score for it, so a live round shows a partial
+    // result with the same logic that produces the final one.
+    const teamHoleLow = {};
+    nums.forEach((num) => {
+      teamHoleLow[num] = Array(18).fill(null);
+    });
+    for (let h = 0; h < 18; h++) {
+      nums.forEach((num) => {
+        const vals = byTeam[num]
+            .map((pid) => {
+              const hs = holesOf(pid);
+              const v = hs && Number(hs[h]);
+              return v > 0 ? v : null;
+            })
+            .filter((v) => v !== null);
+        teamHoleLow[num][h] = vals.length ? Math.min(...vals) : null;
+      });
+    }
+    const knownHoles = [];
+    for (let h = 0; h < 18; h++) {
+      if (nums.every((num) => teamHoleLow[num][h] !== null)) knownHoles.push(h);
+    }
+    if (!knownHoles.length) return {status: "needs-holes"};
+
+    const teams = nums.map((num) => {
+      const lows = Array.from({length: 18}, (_, h) => {
+        if (teamHoleLow[num][h] === null) return null;
+        const score = teamHoleLow[num][h];
+        return {score, who: byTeam[num].filter((pid) => {
+          const hs = holesOf(pid);
+          return hs && Number(hs[h]) === score;
+        })};
+      });
+      const sumKnown = (from, to) => knownHoles
+          .filter((h) => h >= from && h < to)
+          .reduce((s, h) => s + lows[h].score, 0);
+      return {num, players: byTeam[num], lows, front: sumKnown(0, 9), back: sumKnown(9, 18), total: sumKnown(0, 18), skins: []};
+    });
+    let tiedHoles = 0;
+    knownHoles.forEach((h) => {
+      const best = Math.min(...teams.map((t) => t.lows[h].score));
+      const winners = teams.filter((t) => t.lows[h].score === best);
+      if (winners.length === 1) winners[0].skins.push(h + 1);
+      else tiedHoles++;
+    });
+    return {status: "ok", teams, tiedHoles, noTeam, knownHolesCount: knownHoles.length, complete: knownHoles.length === 18};
+  }
+
+  function computeBets(round, res) {
+    const money = moneyOf(round);
+    const BUY_IN = money.potOn ? money.buyIn : 0;
+    const REFUND = money.potOn ? money.refund : 0;
+    const GREENIE_PER_PLAYER = money.potOn && money.greeniesOn ? money.greenie : 0;
+    const roundToQuarter = (x) => Math.round(x / 0.25) * 0.25;
+    const ids = round.playerIds || [];
+    const n = ids.length;
+    const greenieValue = GREENIE_PER_PLAYER * n;
+    const pot = BUY_IN * n;
+
+    const lowest = Math.min(...res.teams.map((t) => t.total));
+    const leaders = res.teams.filter((t) => t.total === lowest);
+    const winner = leaders.length === 1 ? leaders[0] : null;
+    const refundTotal = winner ? winner.players.length * REFUND : 0;
+    const greenieOf = (pid) => Number(round.scores[pid].greenies) || 0;
+    const greenieCount = ids.reduce((s, pid) => s + greenieOf(pid), 0);
+    const greenieTotal = greenieCount * greenieValue;
+    const remaining = pot - refundTotal - greenieTotal;
+    const totalSkins = res.teams.reduce((s, t) => s + t.skins.length, 0);
+    const skinValue = totalSkins ? remaining / totalSkins : 0;
+
+    // Refunds and greenies are already quarter multiples. Only the skin split can
+    // be odd, so round it and hand out the leftover quarters by largest remainder
+    // so payouts always add up to the pot.
+    const exactSkinOf = (pid) => {
+      if (!totalSkins) return remaining / n;
+      const team = res.teams.find((t) => t.players.includes(pid));
+      return team ? skinValue * team.skins.length / team.players.length : 0;
+    };
+    const skinShares = ids.map((pid) => {
+      const exact = exactSkinOf(pid);
+      return {pid, exact, rounded: roundToQuarter(exact)};
+    });
+    const sumRounded = skinShares.reduce((s, x) => s + x.rounded, 0);
+    const diffQuarters = Math.round((remaining - sumRounded) / 0.25);
+    const byRemainder = skinShares
+        .map((x, i) => ({i, remainder: x.exact - x.rounded}))
+        .sort((a, b) => diffQuarters > 0 ? b.remainder - a.remainder : a.remainder - b.remainder);
+    for (let k = 0; k < Math.abs(diffQuarters) && k < byRemainder.length; k++) {
+      skinShares[byRemainder[k].i].rounded += diffQuarters > 0 ? 0.25 : -0.25;
+    }
+    const skinOf = {};
+    skinShares.forEach((x) => {
+      skinOf[x.pid] = x.rounded;
+    });
+
+    const rows = ids.map((pid) => {
+      const team = res.teams.find((t) => t.players.includes(pid));
+      const refund = winner && team === winner ? REFUND : 0;
+      const greenie = roundToQuarter(greenieOf(pid) * greenieValue);
+      const skins = skinOf[pid];
+      const payout = roundToQuarter(refund + greenie + skins);
+      return {pid, team: team ? team.num : null, refund, greenie, skins, payout, net: roundToQuarter(payout - BUY_IN)};
+    }).sort((a, b) => (a.team || 99) - (b.team || 99) || roundName(round, a.pid).localeCompare(roundName(round, b.pid)));
+
+    const sum = (k) => roundToQuarter(rows.reduce((s, r) => s + r[k], 0));
+    const totals = {refund: sum("refund"), greenie: sum("greenie"), skins: sum("skins"), payout: sum("payout"), net: sum("net")};
+    const $ = (x) => "$" + x.toFixed(2);
+    const steps = [
+      `Pot: ${n} players × ${$(BUY_IN)} = ${$(pot)}`,
+      winner ?
+        `Winning team refund: Team ${winner.num} (${winner.players.length} members × ${$(REFUND)}) = ${$(refundTotal)}` :
+        "Team score tied: no refund paid",
+      `Greenies: ${greenieCount} × ${$(greenieValue)} (${$(GREENIE_PER_PLAYER)} × ${n} players) = ${$(greenieTotal)}`,
+      `Remaining for skins: ${$(remaining)}`,
+      totalSkins ?
+        `Skin value: ${$(remaining)} ÷ ${totalSkins} skins = ${$(skinValue)} (${res.teams.map((t) => `Team ${t.num}: ${t.skins.length}`).join(", ")}), rounded to the nearest quarter so payouts add up exactly` :
+        `No skins earned: ${$(remaining)} split evenly among all ${n} players, rounded to the nearest quarter`,
+    ];
+    const roundingNote = Math.abs(totals.payout - pot) > 0.005 ? `Payouts differ from the pot by ${$(Math.abs(totals.payout - pot))} due to rounding.` : "";
+    return {rows, sum: totals, steps, roundingNote};
+  }
+
+  // Everything worth keeping from a finished team round. Saved onto the round
+  // before a player's data is erased, so other players' results never change.
+  function snapshotResults(round) {
+    const res = computeTeamResults(round);
+    const out = {team: res, bets: null, dots: computeDots(round)};
+    if (res.status === "ok" && moneyOf(round).potOn) out.bets = computeBets(round, res);
+    return out;
+  }
+
+  // Firestore cannot store arrays inside arrays or undefined values; results are
+  // made of arrays of objects, so a JSON round trip is enough to clean them.
+  function plain(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  // Replaces one player in a round with an anonymous placeholder and erases that
+  // player's scores. Returns only the fields that need writing.
+  function anonymizeRound(round, pid, anonId) {
+    const swap = (v) => v === pid ? anonId : v;
+    const roundPlayers = (round.roundPlayers || []).map((p) =>
+      p.id === pid ? {id: anonId, name: "Former player"} : p);
+    const scores = Object.assign({}, round.scores || {});
+    const own = scores[pid] || {};
+    delete scores[pid];
+    const fields = {
+      playerIds: (round.playerIds || []).map(swap),
+      roundPlayers,
+      scores,
+    };
+    if (round.complete === false) {
+      fields.playerIds = fields.playerIds.filter((id) => id !== anonId);
+      fields.roundPlayers = roundPlayers.filter((p) => p.id !== anonId);
+      return fields;
+    }
+    const results = round.results ? plain(round.results) : plain(snapshotResults(round));
+    if (results.team && results.team.status === "ok") {
+      results.team.teams.forEach((t) => {
+        t.players = t.players.map(swap);
+        t.lows.forEach((low) => {
+          if (low) low.who = low.who.map(swap);
+        });
+      });
+      results.team.noTeam = results.team.noTeam.map(swap);
+    }
+    if (results.bets) results.bets.rows.forEach((r) => {
+      r.pid = swap(r.pid);
+    });
+    if (results.dots) {
+      results.dots.ids = results.dots.ids.map(swap);
+      if (pid in results.dots.totals) {
+        results.dots.totals[anonId] = results.dots.totals[pid];
+        delete results.dots.totals[pid];
+      }
+      results.dots.settlements.forEach((s) => {
+        s.owes = swap(s.owes);
+        s.owed = swap(s.owed);
+      });
+    }
+    scores[anonId] = {former: true};
+    if (own.team) scores[anonId].team = own.team;
+    fields.results = results;
+    fields.locked = true;
+    return fields;
+  }
+
+  return {DEFAULT_MONEY, moneyOf, computeDots, computeTeamResults, computeBets, snapshotResults, anonymizeRound};
+}));

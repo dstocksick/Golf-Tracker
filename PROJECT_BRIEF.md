@@ -7,6 +7,41 @@ A single-file web app (`index.html`, no build step) for a golf group's rounds: l
 - **Repo:** https://github.com/dstocksick/Golf-Tracker (public; free-plan Pages needs a public repo)
 - **Branches:** work on `experiment`; merge to `master` (fast-forward) only when the user says so, because `master` deploys to the live site friends use.
 
+## Next version: accounts, groups, events (branch `experiment`, NOT live)
+
+Built 2026-12-02 for the user to try and give feedback. The sections after this one describe **v1.2, which is what is live on `master`**. Requirements are in `REQUIREMENTS.md`.
+
+> **Do not merge to `master` and do not run `firebase deploy` (not even `--only functions`) until going live is agreed.** The new rules would block the v1.2 app, and the new `parseScorecard` requires sign-in, which would break photo import on the live site.
+
+**Files**
+
+| File | What |
+|---|---|
+| `index.html` | Markup, CSS, and the views carried over from v1.2 (live round, completion, results, history, courses, routing) |
+| `js/core.js` | Environment, sign-in state, Firestore listeners, writes |
+| `js/account.js` | Sign in/up/reset, profile, download data, delete account |
+| `js/group.js` | Join/create group, members, claims, money rules, removed rounds |
+| `js/events.js` | Events, standings, settle up |
+| `js/score.js` | Home, Start Round, hole-by-hole entry with optional extras, My stats |
+| `functions/golf-math.js` | Scoring and money rules, shared by the browser and the server |
+| `functions/api.js` | Group membership, claims, remove me from a round, account deletion, photo daily limit |
+| `firestore.rules` | Access rules |
+
+**Data:** `users/{uid}`, `admins/{uid}` (app admin, set by hand), `groups/{gid}` (`adminIds`, `memberIds`, `playerOf: {uid: pid}`, `money`, `inviteCode`) with `players` and `events` subcollections, shared `courses` (`city`, `state`, `createdBy`), and `rounds` with `type` (`personal`|`team`), `ownerId`, `groupId`, `sharedGroupId`, `eventId`, `courseId`, `tee`, `money` (copied at creation), `deletedAt`, plus the v1.2 `playerIds`/`roundPlayers`/`scores`. Scores may add `putts[]`, `fairway[]`, `penalty[]`, `noDots`. Personal rounds use the owner's uid as the player id. After a player erases data a round has `locked: true` and saved `results`.
+
+**Local test copy** (never touches real data; used on `localhost` and home-network addresses):
+
+1. `preview_start` `emulators` (needs Temurin JDK 21; ports 9099, 8080, 5001)
+2. `node scripts/seed.js` (`--reset` to start over) copies the live history, read only, into the emulator. Accounts and test password are in `scripts/seed-accounts.json` (gitignored; see the example file).
+3. `preview_start` `static-site`, port 5510
+4. Permission tests: run `scripts/rules-test.js` in the app page's console, then reseed.
+
+Emulator data is saved only on a clean shutdown, so expect to reseed. Password reset and email-change messages are not really sent. Photo reading from the test copy calls the live (paid) reader.
+
+**Going live, still to do:** enable Email/Password sign-in and set a password policy; migrate data (`scripts/seed.js` is the model); mark the owner in `admins`; deploy rules and functions at the same time as the site; add a privacy policy; decide on a second sign-in step for the owner.
+
+**Not built:** 9-hole rounds, automatic purge of removed rounds after 30 days (they are only hidden), event ranking other than money, extra profile fields, AI insights, Garmin import, new name and icon.
+
 ## Architecture
 
 | Piece | What | Notes |
