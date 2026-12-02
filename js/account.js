@@ -15,12 +15,18 @@ const AUTH_MESSAGES = {
 function authMessage(e){ return AUTH_MESSAGES[e && e.code] || (e && e.message) || 'Something went wrong.'; }
 
 function renderAuth(app){
-  const st = formState('__authState', ()=>({mode:'signin', email:'', password:'', name:'', error:null, message:null, busy:false}));
+  const st = formState('__authState', ()=>({mode:'signin', email:'', password:'', name:'', first:'', last:'', error:null, message:null, busy:false}));
   const creating = st.mode==='signup', resetting = st.mode==='reset';
   const card = el('div',{class:'card'});
   card.appendChild(el('h3',{style:'margin-top:0;'}, creating ? 'Create your account' : (resetting ? 'Reset your password' : 'Sign in')));
   const form = el('form',{novalidate:'novalidate'});
-  if(creating) form.appendChild(field('Display name (what others see)', boundInput(st,'name',{autocomplete:'nickname',maxlength:'30'})));
+  if(creating){
+    form.appendChild(field('Display name (what others see)', boundInput(st,'name',{autocomplete:'nickname',maxlength:'30'})));
+    form.appendChild(el('div',{style:'display:flex;gap:8px;'},[
+      el('div',{style:'flex:1;min-width:0;'}, field('First name (optional)', boundInput(st,'first',{autocomplete:'given-name',maxlength:'30'}))),
+      el('div',{style:'flex:1;min-width:0;'}, field('Last name (optional)', boundInput(st,'last',{autocomplete:'family-name',maxlength:'30'})))
+    ]));
+  }
   form.appendChild(field('Email', boundInput(st,'email',{type:'email',autocomplete:'email'})));
   if(!resetting) form.appendChild(field(creating ? 'Password (8 characters or more)' : 'Password',
     boundInput(st,'password',{type:'password',autocomplete: creating ? 'new-password' : 'current-password'})));
@@ -41,7 +47,7 @@ function renderAuth(app){
       } else if(creating){
         const cred = await auth.createUserWithEmailAndPassword(email, st.password);
         await cred.user.updateProfile({displayName:name});
-        await db.collection('users').doc(cred.user.uid).set({displayName:name, scorecardName:'', createdAt:new Date().toISOString()});
+        await db.collection('users').doc(cred.user.uid).set({displayName:name, scorecardName:'', firstName:(st.first||'').trim(), lastName:(st.last||'').trim(), createdAt:new Date().toISOString()});
         delete window.__authState;
       } else {
         await auth.signInWithEmailAndPassword(email, st.password);
@@ -68,8 +74,15 @@ async function reauthenticate(password){
   await me.getIdToken(true);
 }
 
-async function saveProfileNames(name, scorecardName){
-  await db.collection('users').doc(me.uid).set({displayName:name, scorecardName}, {merge:true});
+// Up to two letters for the header button.
+function myInitials(){
+  const p = profile || {};
+  const parts = (p.firstName || p.lastName) ? [p.firstName, p.lastName] : myName().trim().split(/\s+/);
+  return parts.filter(Boolean).map(x=>x[0]).slice(0,2).join('').toUpperCase() || '?';
+}
+
+async function saveProfileNames(name, scorecardName, firstName, lastName){
+  await db.collection('users').doc(me.uid).set({displayName:name, scorecardName, firstName, lastName}, {merge:true});
   await me.updateProfile({displayName:name});
   // Keep the name current in every group.
   for(const g of groups){
@@ -79,15 +92,14 @@ async function saveProfileNames(name, scorecardName){
 }
 
 function downloadMyData(){
-  const mine = new Set(groups.map(g=>g.playerOf && g.playerOf[me.uid]).filter(Boolean));
-  mine.add(me.uid);
   const data = {
     email: me.email,
     profile,
     groups: groups.map(g=>g.name),
+    events: allEvents().filter(e=>(e.memberUids||[]).includes(me.uid)).map(e=>e.name),
     rounds: allRounds().map(r=>{
-      const pid = (r.playerIds||[]).find(p=>mine.has(p));
-      return pid ? {date:r.date, course:r.course, type:r.type, scores:r.scores[pid]||null} : null;
+      const pid = r.type==='personal' ? (r.ownerId===me.uid ? me.uid : null) : myPidIn(r);
+      return pid && (r.playerIds||[]).includes(pid) ? {date:r.date, course:r.course, type:r.type, scores:(r.scores||{})[pid]||null} : null;
     }).filter(Boolean)
   };
   const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)], {type:'application/json'}));
@@ -98,50 +110,78 @@ function downloadMyData(){
 
 function renderProfile(app){
   const st = formState('__profileState', ()=>({
-    name: myName(), scorecardName: (profile && profile.scorecardName)||'', email: me.email||'',
+    name: myName(), scorecardName: (profile && profile.scorecardName)||'', email: '',
+    first: (profile && profile.firstName)||'', last: (profile && profile.lastName)||'',
+    editEmail:false, confirmEmail:false, editPassword:false,
     emailPassword:'', oldPassword:'', newPassword:'', deletePassword:'', confirmDelete:false, msg:{}
   }));
   const say = (key, text, bad)=>{ st.msg[key] = {text, bad}; render(); };
   const note = key => { const m = st.msg[key]; return m ? (m.bad ? errorText(m.text) : okText(m.text)) : el('span'); };
 
   const names = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'},'Your profile')]);
-  names.appendChild(field('Display name', boundInput(st,'name',{maxlength:'30'})));
+  names.appendChild(el('div',{style:'display:flex;gap:8px;'},[
+    el('div',{style:'flex:1;min-width:0;'}, field('First name (optional)', boundInput(st,'first',{autocomplete:'given-name',maxlength:'30'}))),
+    el('div',{style:'flex:1;min-width:0;'}, field('Last name (optional)', boundInput(st,'last',{autocomplete:'family-name',maxlength:'30'})))
+  ]));
+  names.appendChild(field('Display name (what others see)', boundInput(st,'name',{maxlength:'30'})));
   names.appendChild(field('Name as written on scorecards (optional)', boundInput(st,'scorecardName',{maxlength:'30'})));
   names.appendChild(el('button',{class:'btn',onclick:async()=>{
     const name = st.name.trim();
     if(!name) return say('names','Enter a display name.', true);
-    try{ await saveProfileNames(name, st.scorecardName.trim()); say('names','Saved.'); }
+    try{ await saveProfileNames(name, st.scorecardName.trim(), st.first.trim(), st.last.trim()); say('names','Saved.'); }
     catch(e){ say('names', authMessage(e), true); }
   }},'Save'));
   names.appendChild(note('names'));
   app.appendChild(names);
 
-  const mail = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'},'Email'), el('div',{class:'muted',style:'margin-bottom:8px;'},'Only you can see this. Currently '+me.email)]);
-  mail.appendChild(field('New email', boundInput(st,'email',{type:'email'})));
-  mail.appendChild(field('Your password', boundInput(st,'emailPassword',{type:'password',autocomplete:'current-password'})));
-  mail.appendChild(el('button',{class:'btn secondary',onclick:async()=>{
-    try{
-      await reauthenticate(st.emailPassword);
-      await me.verifyBeforeUpdateEmail(st.email.trim());
-      st.emailPassword = '';
-      say('mail','Check the new address for a verification link. The change happens once you open it.');
-    }catch(e){ say('mail', authMessage(e), true); }
-  }},'Change email'));
+  const mail = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'},'Email')]);
+  const closeMail = ()=>{ st.editEmail = false; st.confirmEmail = false; st.email = ''; st.emailPassword = ''; };
+  if(!st.editEmail){
+    mail.appendChild(el('div',{class:'row'},[
+      el('div',{style:'font-size:15px;overflow-wrap:anywhere;min-width:0;'}, me.email),
+      el('button',{class:'link-btn',onclick:()=>{ st.editEmail = true; st.msg.mail = null; render(); }},'Edit')
+    ]));
+  } else {
+    mail.appendChild(field('New email', boundInput(st,'email',{type:'email',autocomplete:'email'})));
+    if(st.confirmEmail) mail.appendChild(field('Enter your password to save the change', boundInput(st,'emailPassword',{type:'password',autocomplete:'current-password'})));
+    mail.appendChild(el('div',{style:'display:flex;gap:10px;'},[
+      el('button',{class:'btn',onclick:async()=>{
+        const email = st.email.trim();
+        if(!email || email===me.email) return say('mail','Enter a different email address.', true);
+        if(!st.confirmEmail){ st.confirmEmail = true; st.msg.mail = null; return render(); }
+        try{
+          await reauthenticate(st.emailPassword);
+          await me.verifyBeforeUpdateEmail(email);
+          closeMail();
+          say('mail','Check the new address for a verification link. The change happens once you open it.');
+        }catch(e){ say('mail', authMessage(e), true); }
+      }}, st.confirmEmail ? 'Confirm' : 'Save'),
+      el('button',{class:'btn ghost',onclick:()=>{ closeMail(); st.msg.mail = null; render(); }},'Cancel')
+    ]));
+  }
   mail.appendChild(note('mail'));
   app.appendChild(mail);
 
   const pass = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'},'Password')]);
-  pass.appendChild(field('Current password', boundInput(st,'oldPassword',{type:'password',autocomplete:'current-password'})));
-  pass.appendChild(field('New password (8 characters or more)', boundInput(st,'newPassword',{type:'password',autocomplete:'new-password'})));
-  pass.appendChild(el('button',{class:'btn secondary',onclick:async()=>{
-    if(st.newPassword.length<8) return say('pass','Use at least 8 characters.', true);
-    try{
-      await reauthenticate(st.oldPassword);
-      await me.updatePassword(st.newPassword);
-      st.oldPassword = ''; st.newPassword = '';
-      say('pass','Password changed.');
-    }catch(e){ say('pass', authMessage(e), true); }
-  }},'Change password'));
+  const closePass = ()=>{ st.editPassword = false; st.oldPassword = ''; st.newPassword = ''; };
+  if(!st.editPassword){
+    pass.appendChild(el('button',{class:'link-btn',onclick:()=>{ st.editPassword = true; st.msg.pass = null; render(); }},'Change password'));
+  } else {
+    pass.appendChild(field('Current password', boundInput(st,'oldPassword',{type:'password',autocomplete:'current-password'})));
+    pass.appendChild(field('New password (8 characters or more)', boundInput(st,'newPassword',{type:'password',autocomplete:'new-password'})));
+    pass.appendChild(el('div',{style:'display:flex;gap:10px;'},[
+      el('button',{class:'btn',onclick:async()=>{
+        if(st.newPassword.length<8) return say('pass','Use at least 8 characters.', true);
+        try{
+          await reauthenticate(st.oldPassword);
+          await me.updatePassword(st.newPassword);
+          closePass();
+          say('pass','Password changed.');
+        }catch(e){ say('pass', authMessage(e), true); }
+      }},'Save password'),
+      el('button',{class:'btn ghost',onclick:()=>{ closePass(); st.msg.pass = null; render(); }},'Cancel')
+    ]));
+  }
   pass.appendChild(note('pass'));
   app.appendChild(pass);
 

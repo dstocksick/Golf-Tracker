@@ -82,10 +82,10 @@
   await denied("cannot edit a course someone else added", () => out.d.doc("courses/" + courseDoc.id).update({name: "Hacked"}));
   await allowed("anyone can add a course", () => out.d.doc("courses/test-" + stamp).set({name: "Test", createdBy: out.id}));
 
-  await denied("bad invite code is refused", () => out.call("joinGroup", {code: "NOPE00"}).catch((e) => {
+  await denied("bad invite code is refused", () => out.call("join", {code: "NOPE00"}).catch((e) => {
     throw Object.assign(e, {code: "permission-denied"});
   }));
-  await allowed("join with invite code", () => out.call("joinGroup", {code: "LAKE26"}));
+  await allowed("join with invite code", () => out.call("join", {code: "LAKE26"}));
   await allowed("new member can list group rounds", () => out.d.collection("rounds").where("groupId", "==", "lake").get());
 
   const outPid = (await out.d.doc("groups/lake").get()).data().playerOf[out.id];
@@ -132,7 +132,7 @@
 
   // Claiming a guest player's history.
   const claimer = await client(`claimer${stamp}@example.test`, "Gerry", true);
-  await claimer.call("joinGroup", {code: "LAKE26"});
+  await claimer.call("join", {code: "LAKE26"});
   const guests = await claimer.d.collection("groups/lake/players").where("uid", "==", null).get();
   const guest = guests.docs.find((d) => d.data().name === "Gerald") || guests.docs[0];
   await allowed("member can ask to claim a guest", () => guest.ref.update({claimUid: claimer.id}));

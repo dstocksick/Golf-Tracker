@@ -9,16 +9,27 @@ async function groupAction(st, work, done){
   render();
 }
 
+// One box for both kinds of invite code.
+function renderJoinCode(app){
+  const st = groupState();
+  const card = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'},'Have an invite code?')]);
+  card.appendChild(field('Group or event code', boundInput(st,'code',{autocomplete:'off',autocapitalize:'characters',maxlength:'6'})));
+  card.appendChild(el('button',{class:'btn',disabled:st.busy,onclick:()=>groupAction(st, ()=>api('join',{code:st.code}), out=>{
+    st.code = '';
+    if(out.kind==='group'){ currentGroupId = out.id; store('golf.group', out.id); }
+    st.message = out.already ? 'You are already in '+out.name+'.' : 'Joined '+out.name+'.';
+  })},'Join'));
+  if(route.view!=='group'){
+    if(st.error) card.appendChild(errorText(st.error));
+    if(st.message) card.appendChild(okText(st.message));
+  }
+  app.appendChild(card);
+}
+
 function renderJoinCreate(app){
   const st = groupState();
-  const card = el('div',{class:'card'});
-  card.appendChild(el('h3',{style:'margin-top:0;'}, groups.length ? 'Join or create another group' : 'Join or create a group'));
-  card.appendChild(field('Invite code', boundInput(st,'code',{autocomplete:'off',autocapitalize:'characters',maxlength:'6'})));
-  card.appendChild(el('button',{class:'btn',disabled:st.busy,onclick:()=>groupAction(st, ()=>api('joinGroup',{code:st.code}), out=>{
-    st.code = ''; currentGroupId = out.gid; store('golf.group', out.gid);
-    st.message = out.already ? 'You are already in '+out.name+'.' : 'Joined '+out.name+'.';
-  })},'Join group'));
-  card.appendChild(el('div',{style:'height:14px;'}));
+  renderJoinCode(app);
+  const card = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'}, groups.length ? 'Create another group' : 'Create a group')]);
   card.appendChild(field('New group name', boundInput(st,'newName',{maxlength:'60'})));
   card.appendChild(el('button',{class:'btn secondary',disabled:st.busy,onclick:()=>groupAction(st, ()=>api('createGroup',{name:st.newName}), out=>{
     st.newName = ''; currentGroupId = out.gid; store('golf.group', out.gid); st.message = 'Group created.';
@@ -42,7 +53,7 @@ function renderGroup(app){
     el('div',{},[el('div',{class:'muted'},'Invite code'), el('div',{style:'font-size:22px;font-weight:700;letter-spacing:3px;'}, group.inviteCode)]),
     admin ? confirmAction('code:'+group.id, 'New code', ()=>guarded(()=>groupRef().update({inviteCode: Math.random().toString(36).slice(2,8).toUpperCase()})), 'Old code stops working. Continue?') : null
   ]));
-  head.appendChild(el('div',{class:'small-note'},'Friends create an account, then enter this code on their Group tab.'));
+  head.appendChild(el('div',{class:'small-note'},'Friends create an account, then enter this code on their Group or Events tab.'));
   app.appendChild(head);
 
   const claims = players.filter(p=>p.claimUid && !p.uid);
@@ -103,36 +114,47 @@ function renderGroup(app){
     confirmAction('leave:'+group.id, 'Leave '+group.name, ()=>groupAction(st, ()=>api('leaveGroup',{gid:group.id}), ()=>{ st.message='You left the group.'; }), 'Leave this group?')));
 }
 
-function renderMoneySettings(app, group, admin){
-  const st = groupState();
-  const saved = {...DEFAULT_MONEY, ...(group.money||{})};
-  if(!st.money || st.money.gid!==group.id) st.money = {gid:group.id, ...saved};
+const MONEY_RULE = 'Use quarter amounts, with the refund no bigger than the buy-in.';
+// The money settings fields. st keeps the values being edited in st.money.
+function moneyDetails(st, disabled){
   const m = st.money;
   const d = el('details',{class:'card'});
   d.open = !!st.moneyOpen;
   d.addEventListener('toggle', ()=>{ st.moneyOpen = d.open; });
   d.appendChild(el('summary',{},'Money games'));
   const num = (label, key)=>{
-    const i = el('input',{type:'number',inputmode:'decimal',step:'0.25',min:'0', disabled:!admin});
+    const i = el('input',{type:'number',inputmode:'decimal',step:'0.25',min:'0', disabled:!!disabled});
     i.value = m[key];
     i.addEventListener('input', ()=>{ m[key] = Number(i.value); });
     return field(label, i);
   };
-  d.appendChild(checkRow('Team pot (skins and winner refund)', m.potOn, v=>{ m.potOn = v; render(); }, !admin));
+  d.appendChild(checkRow('Team pot (skins and winner refund)', m.potOn, v=>{ m.potOn = v; render(); }, disabled));
   if(m.potOn){
     d.appendChild(num('Buy-in per player ($)','buyIn'));
     d.appendChild(num('Refund to each winning team member ($)','refund'));
-    d.appendChild(checkRow('Greenies', m.greeniesOn, v=>{ m.greeniesOn = v; render(); }, !admin));
+    d.appendChild(checkRow('Greenies', m.greeniesOn, v=>{ m.greeniesOn = v; render(); }, disabled));
     if(m.greeniesOn) d.appendChild(num('Greenie value, times number of players ($)','greenie'));
   }
-  d.appendChild(checkRow('Dots', m.dotsOn, v=>{ m.dotsOn = v; render(); }, !admin));
+  d.appendChild(checkRow('Dots', m.dotsOn, v=>{ m.dotsOn = v; render(); }, disabled));
   if(m.dotsOn) d.appendChild(num('Value per dot ($)','dot'));
+  return d;
+}
+// A clean copy of the settings, or null if the amounts are not usable.
+function cleanMoney(m){
+  const out = {};
+  Object.keys(DEFAULT_MONEY).forEach(k=>{ out[k] = typeof DEFAULT_MONEY[k]==='boolean' ? !!m[k] : Number(m[k]); });
+  const bad = ['buyIn','refund','greenie','dot'].some(k=>!(out[k]>=0) || Math.abs(out[k]*4 - Math.round(out[k]*4))>1e-9);
+  return bad || out.refund>out.buyIn ? null : out;
+}
+
+function renderMoneySettings(app, group, admin){
+  const st = groupState();
+  if(!st.money || st.money.gid!==group.id) st.money = {gid:group.id, ...DEFAULT_MONEY, ...(group.money||{})};
+  const d = moneyDetails(st, !admin);
   d.appendChild(el('div',{class:'small-note',style:'margin-bottom:8px;'}, admin ? 'Applies to rounds started from now on. Past rounds keep their values.' : 'Only a group admin can change these.'));
   if(admin) d.appendChild(el('button',{class:'btn',onclick:()=>{
-    const out = {};
-    Object.keys(DEFAULT_MONEY).forEach(k=>{ out[k] = typeof DEFAULT_MONEY[k]==='boolean' ? !!m[k] : Number(m[k]); });
-    const bad = ['buyIn','refund','greenie','dot'].some(k=>!(out[k]>=0) || Math.abs(out[k]*4 - Math.round(out[k]*4))>1e-9);
-    if(bad || out.refund>out.buyIn){ st.error = 'Use quarter amounts, with the refund no bigger than the buy-in.'; render(); return; }
+    const out = cleanMoney(st.money);
+    if(!out){ st.error = MONEY_RULE; render(); return; }
     st.error = null;
     guarded(()=>groupRef().update({money:out})).then(ok=>{ if(ok){ st.message='Money rules saved.'; render(); } });
   }},'Save money rules'));

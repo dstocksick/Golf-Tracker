@@ -93,7 +93,18 @@ async function main() {
   }
 
   const event = config.event;
-  await group.collection("events").doc("seed-event").set({name: event.name, start: event.start, end: event.end, createdBy: owner.uid});
+  const noDotsIds = (config.notPlayingDots || []).map(byName).filter(Boolean).map((p) => p.id);
+  const eventPlayers = {};
+  rounds.filter((r) => r.date >= event.start && r.date <= event.end).forEach((r) => r.playerIds.forEach((pid) => {
+    const p = players.find((x) => x.id === pid);
+    if (!p) return;
+    const account = accounts.find((a) => a.player && a.player.id === pid);
+    eventPlayers[pid] = {name: p.name, scorecardName: "", uid: account ? account.uid : null, claimUid: null, noDots: noDotsIds.includes(pid)};
+  }));
+  await db.doc("events/seed-event").set({
+    name: event.name, start: event.start, end: event.end, ownerId: owner.uid, groupId: "lake",
+    memberUids: [owner.uid], playerOf: {}, players: eventPlayers, money: DEFAULT_MONEY, inviteCode: "EVENT2",
+  });
 
   for (const c of courses) {
     const {id, ...data} = c;

@@ -1,0 +1,273 @@
+/* ---------- hole-by-hole scoring: one player, or a group of two to four ----------
+   route: score {id, pid} or {id, pids:[...]} */
+const SCORE_NAMES = {'-3':'Albatross', '-2':'Eagle', '-1':'Birdie', '0':'Par', '1':'Bogey', '2':'Double bogey', '3':'Triple bogey'};
+const GROUP_SIZES = {
+  2: {btn:88, sign:52, score:104, dot:52, name:24, gap:18},
+  3: {btn:72, sign:44, score:80, dot:46, name:21, gap:10},
+  4: {btn:50, sign:36, score:48, dot:40, name:18, gap:4}
+};
+const ARROWS = {
+  left:'<path d="M20 12H5M11 6l-6 6 6 6"/>', right:'<path d="M4 12h15M13 6l6 6-6 6"/>',
+  long:'<path d="M12 20V5M6 11l6-6 6 6"/>', short:'<path d="M12 4v15M6 13l6 6 6-6"/>',
+  hit:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/>'
+};
+function symbol(kind){
+  const span = el('span',{'aria-hidden':'true',style:'display:flex;'});
+  span.innerHTML = `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${ARROWS[kind]}</svg>`;
+  return span;
+}
+
+// Per-hole list kept on a score, with null for holes not recorded.
+function holeList(s, key){ return Array.from({length:18}, (_,i)=> Array.isArray(s[key]) && s[key][i]!==undefined ? s[key][i] : null); }
+const withAt = (arr, i, v)=>{ const copy = arr.slice(); copy[i] = v; return copy; };
+function scoreName(strokes, par){
+  if(strokes===1) return 'Hole in one';
+  if(!par) return '';
+  const d = strokes - par;
+  return SCORE_NAMES[String(d)] || (d>0 ? '+'+d : String(d));
+}
+function dotsInPlay(round, pid){
+  return round.type==='team' && moneyOf(round).dotsOn && !(round.noDots||[]).includes(pid) && !((round.scores||{})[pid]||{}).noDots;
+}
+
+function renderScore(app){
+  const round = findRound(route.params.id);
+  if(!round){ app.appendChild(el('div',{class:'card'},'Loading round…')); return; }
+  const pids = route.params.pids || [route.params.pid];
+  const solo = pids.length===1;
+  const personal = round.type==='personal';
+  const par = roundPar(round);
+  const course = courseForRound(round);
+  const tee = course ? (course.tees||[]).find(t=>t.name===round.tee) || playedTee(course) : null;
+  const scoreFor = pid => (round.scores||{})[pid] || {};
+  const holesFor = pid => eighteenHoles(scoreFor(pid).holes);
+
+  const st = formState('__scoreState', ()=>({}));
+  const key = round.id+':'+pids.join(',');
+  if(st.key!==key){ const first = holesFor(pids[0]).findIndex(h=>!h); st.key = key; st.hole = first<0 ? 0 : first; st.rows = null; st.error = null; st.busy = false; }
+  const h = st.hole;
+  const start = par ? par[h] : 4;
+  const holeInfo = [par ? 'Par '+par[h] : null, tee && tee.yardages[h] ? tee.yardages[h]+' yds' : null, course && course.strokeIndex && course.strokeIndex[h] ? 'Hdcp '+course.strokeIndex[h] : null].filter(Boolean).join(' · ') || 'No card on file';
+
+  const fieldsFor = (pid, changes)=>{
+    const out = {};
+    Object.entries(changes).forEach(([k,v])=>{ out[`scores.${pid}.${k}`] = v; });
+    if(changes.holes) out[`scores.${pid}.gross`] = sumArr(changes.holes);
+    if(changes.dotHoles) out[`scores.${pid}.dots`] = sumArr(changes.dotHoles);
+    return out;
+  };
+  const save = (pid, changes)=> updateRoundFields(round.id, fieldsFor(pid, changes));
+  const strokes = (pid, delta)=>{
+    const holes = holesFor(pid);
+    const next = holes[h] ? holes[h]+delta : start+delta;
+    save(pid, {holes: withAt(holes, h, Math.max(1, Math.min(15, next)))});
+  };
+  const goHole = i=>{ st.hole = i; render(); window.scrollTo(0,0); };
+  const leave = ()=>{
+    if(round.complete===false) return go(personal ? 'home' : 'live', personal ? {} : {id:round.id});
+    if(solo) return go('player-round',{id:round.id, pid:pids[0]});
+    go('round-summary',{id:round.id});
+  };
+  // Moving on records par for anyone whose score was left untouched.
+  const advance = async()=>{
+    const fields = {};
+    pids.forEach(pid=>{ const holes = holesFor(pid); if(!holes[h]) Object.assign(fields, fieldsFor(pid, {holes: withAt(holes, h, start)})); });
+    const saved = Object.keys(fields).length ? updateRoundFields(round.id, fields) : null;
+    if(h<17) return goHole(h+1);
+    await saved;
+    if(personal && round.complete===false){
+      if(await updateRoundFields(round.id,{complete:true})) go('player-round',{id:round.id, pid:pids[0]});
+    } else leave();
+  };
+
+  const screen = el('div',{class:'score-screen'+(pids.length===4 ? ' compact' : '')});
+  const top = el('div',{class:'score-top'},[
+    el('button',{class:'link-btn',onclick:leave}, personal ? '‹ Close' : '‹ Leaderboard'),
+    el('span',{}, (round.course||'Round') + (round.tee ? ' · '+round.tee : ''))
+  ]);
+  screen.appendChild(top);
+
+  const dotRow = (pid, size)=>{
+    const list = holeList(scoreFor(pid), 'dotHoles').map(v=>v||0);
+    const count = list[h];
+    return el('div',{style:'display:flex;gap:'+(solo ? 28 : 10)+'px;',role:'group','aria-label':nameOf(round,pid)+' dots'},
+      [0,1,2].map(k=> el('button',{class:'dot-btn'+(k<count ? ' on' : ''), style:`width:${size}px;height:${size}px;`,
+        'aria-label':`${nameOf(round,pid)} dot ${k+1}${k<count ? ', on' : ', off'}`,
+        onclick:()=>save(pid, {dotHoles: withAt(list, h, count===k+1 ? k : k+1)})})));
+  };
+  const totals = pid=>{
+    const holes = holesFor(pid);
+    const played = holes.filter(v=>v>0).length;
+    const toPar = par ? holesToPar(holes, par) : null;
+    return {played, text: played ? `${sumArr(holes)}${toPar!==null ? ' ('+toParText(toPar)+')' : ''} thru ${played}` : 'No holes yet'};
+  };
+  const signButton = (pid, delta, size, sign)=> el('button',{class:'sign-btn'+(delta>0 ? ' plus' : ''), style:`width:${solo ? size : 96}px;height:${size}px;font-size:${sign}px;`,
+    'aria-label': `${nameOf(round,pid)}: one stroke ${delta>0 ? 'more' : 'less'}`, onclick:()=>strokes(pid, delta)}, delta>0 ? '+' : '−');
+
+  if(solo){
+    const pid = pids[0];
+    const s = scoreFor(pid);
+    const holes = holesFor(pid);
+    screen.appendChild(el('div',{class:'score-sub'}, `${nameOf(round,pid)} · ${totals(pid).text}`));
+    screen.appendChild(el('div',{style:'text-align:center;'},[
+      el('div',{class:'score-label'},'HOLE'),
+      el('div',{class:'display',style:'font-size:72px;line-height:1;font-weight:700;color:var(--fairway);'}, String(h+1)),
+      el('div',{style:'font-size:18px;font-weight:600;'}, holeInfo)
+    ]));
+    screen.appendChild(el('div',{class:'score-card',style:'text-align:center;padding:20px 16px;'},[
+      el('div',{class:'score-label'},'SCORE'),
+      el('div',{style:'display:flex;align-items:center;justify-content:space-between;'},[
+        signButton(pid, -1, 92, 56),
+        el('div',{class:'display',style:`font-size:${holes[h]>9 ? 100 : 132}px;line-height:1;font-weight:700;min-width:90px;color:${holes[h] ? 'var(--ink)' : '#C9C4B2'};`}, String(holes[h] || start)),
+        signButton(pid, 1, 92, 56)
+      ]),
+      el('div',{style:'font-size:20px;font-weight:700;color:var(--fairway);min-height:26px;'}, holes[h] ? scoreName(holes[h], par && par[h]) : 'Tap + or − (starts at par)')
+    ]));
+
+    if(dotsInPlay(round, pid)){
+      const count = holeList(s, 'dotHoles')[h] || 0;
+      screen.appendChild(el('div',{class:'score-card',style:'display:flex;flex-direction:column;align-items:center;gap:12px;'},[
+        el('div',{class:'score-label',style:'display:flex;justify-content:space-between;width:100%;'},[el('span',{},'DOTS'), el('span',{}, count+' of 3')]),
+        dotRow(pid, 80)
+      ]));
+    }
+
+    const fairway = holeList(s, 'fairway'), green = holeList(s, 'green'), putts = holeList(s, 'putts'), penalty = holeList(s, 'penalty');
+    const extras = el('div',{class:'score-card'});
+    const symbolButton = (key, list, value, kind, label)=>{
+      const on = list[h]===value;
+      return el('button',{class:'symbol-btn'+(on ? ' on' : ''),'aria-label':label,'aria-pressed':String(on),
+        onclick:()=>save(pid, {[key]: withAt(list, h, on ? null : value)})}, symbol(kind));
+    };
+    const heading = (title, chosen)=> el('div',{class:'score-label',style:'display:flex;justify-content:space-between;margin-bottom:8px;'},[el('span',{},title), el('span',{}, chosen||'')]);
+    if(!par || par[h]>3){
+      // Older rounds stored fairways as hit or missed.
+      const shown = fairway.map(v=> v===true ? 'hit' : v);
+      extras.appendChild(heading('FAIRWAY', {left:'Left', hit:'Hit', right:'Right'}[shown[h]] || (fairway[h]===false ? 'Missed' : '')));
+      extras.appendChild(el('div',{style:'display:flex;justify-content:center;gap:12px;margin-bottom:16px;'},[
+        symbolButton('fairway', shown, 'left', 'left', 'Fairway missed left'),
+        symbolButton('fairway', shown, 'hit', 'hit', 'Fairway hit'),
+        symbolButton('fairway', shown, 'right', 'right', 'Fairway missed right')
+      ]));
+    }
+    extras.appendChild(heading('GREEN', {long:'Long', short:'Short', left:'Left', right:'Right', hit:'Hit'}[green[h]]));
+    const cell = (value, label)=> symbolButton('green', green, value, value, label);
+    extras.appendChild(el('div',{style:'display:grid;grid-template-columns:repeat(3,64px);justify-content:center;gap:8px;margin-bottom:16px;'},[
+      el('span'), cell('long','Green missed long'), el('span'),
+      cell('left','Green missed left'), cell('hit','Green hit'), cell('right','Green missed right'),
+      el('span'), cell('short','Green missed short'), el('span')
+    ]));
+    const stepper = (label, value, onMinus, onPlus)=> el('div',{class:'row',style:'padding:6px 0;'},[
+      el('div',{class:'score-label'}, label),
+      el('div',{style:'display:flex;align-items:center;gap:12px;'},[
+        el('button',{class:'btn ghost step',onclick:onMinus,'aria-label':'Fewer '+label.toLowerCase()},'−'),
+        el('div',{style:'min-width:34px;text-align:center;font-size:24px;font-weight:700;'}, value),
+        el('button',{class:'btn ghost step',onclick:onPlus,'aria-label':'More '+label.toLowerCase()},'+')
+      ])
+    ]);
+    extras.appendChild(stepper('PUTTS', putts[h]===null ? '–' : String(putts[h]),
+      ()=>save(pid, {putts: withAt(putts, h, Math.max(0, (putts[h]===null ? 2 : putts[h])-1))}),
+      ()=>save(pid, {putts: withAt(putts, h, putts[h]===null ? 2 : putts[h]+1)})));
+    extras.appendChild(stepper('PENALTIES', String(penalty[h]||0),
+      ()=>save(pid, {penalty: withAt(penalty, h, Math.max(0, (penalty[h]||0)-1))}),
+      ()=>save(pid, {penalty: withAt(penalty, h, (penalty[h]||0)+1)})));
+    screen.appendChild(extras);
+
+    if(!personal){
+      const teams = Math.max(0, ...Object.values(round.scores||{}).map(x=>x.team||0));
+      screen.appendChild(field('Team', selectOf([['','No team'], ...Array.from({length:Math.max(teams+1,2)}, (_,i)=>[i+1,'Team '+(i+1)])], s.team||'',
+        v=>save(pid, {team: Number(v) || firebase.firestore.FieldValue.delete()}))));
+    }
+    if(personal) renderPersonalPhoto(screen, st, round, pid, holes, changes=>save(pid, changes));
+    if(personal && round.complete===false){
+      const played = totals(pid).played;
+      if(played && played<18) screen.appendChild(el('button',{class:'btn secondary',style:'width:100%;',onclick:async()=>{
+        if(await updateRoundFields(round.id,{complete:true})) go('player-round',{id:round.id, pid});
+      }}, `Finish round now (${played}/18 holes)`));
+      screen.appendChild(el('div',{style:'text-align:center;'}, confirmAction('round:'+round.id, 'Delete this round', async()=>{ await deleteRoundDoc(round.id); go('home'); }, 'Delete?')));
+    }
+  } else {
+    const size = GROUP_SIZES[pids.length] || GROUP_SIZES[4];
+    screen.appendChild(el('div',{class:'row',style:'align-items:baseline;'},[
+      el('div',{style:'display:flex;align-items:baseline;gap:10px;'},[
+        el('span',{class:'score-label'},'HOLE'),
+        el('span',{class:'display',style:'font-size:52px;line-height:1;font-weight:700;color:var(--fairway);'}, String(h+1))
+      ]),
+      el('div',{style:'font-size:16px;font-weight:600;text-align:right;'}, holeInfo)
+    ]));
+    pids.forEach(pid=>{
+      const holes = holesFor(pid);
+      const dotTotal = Number(scoreFor(pid).dots)||0;
+      screen.appendChild(el('div',{class:'score-card',style:`padding:${pids.length===4 ? 6 : 10}px 14px;display:flex;flex-direction:column;gap:${size.gap}px;`},[
+        el('div',{class:'row'},[
+          el('div',{style:'min-width:0;'},[
+            el('div',{style:`font-size:${size.name}px;font-weight:700;line-height:1.15;`}, nameOf(round,pid)),
+            el('div',{style:'font-size:13px;font-weight:600;opacity:.7;'}, totals(pid).text + (dotsInPlay(round,pid) && dotTotal ? ` · ${dotTotal} dots` : ''))
+          ]),
+          dotsInPlay(round,pid) ? dotRow(pid, size.dot) : null
+        ]),
+        el('div',{class:'row'},[
+          signButton(pid, -1, size.btn, size.sign),
+          el('div',{style:'text-align:center;'},[
+            el('div',{class:'display',style:`font-size:${size.score}px;line-height:1;font-weight:700;color:${holes[h] ? 'var(--ink)' : '#C9C4B2'};`}, String(holes[h] || start)),
+            el('div',{style:'font-size:13px;font-weight:700;color:var(--fairway);height:18px;'}, holes[h] ? scoreName(holes[h], par && par[h]) : 'tap + / −')
+          ]),
+          signButton(pid, 1, size.btn, size.sign)
+        ])
+      ]));
+    });
+  }
+
+  const strip = el('div',{class:'hole-strip'}, Array.from({length:18}, (_,i)=>{
+    const done = pids.every(pid=>holesFor(pid)[i]>0);
+    return el('button',{class:'strip-chip'+(i===h ? ' on' : (done ? ' done' : '')),'aria-label':'Hole '+(i+1),onclick:()=>goHole(i)},
+      solo ? [el('span',{style:'font-size:11px;font-weight:600;opacity:.7;'}, String(i+1)), el('span',{style:'font-size:17px;font-weight:700;'}, holesFor(pids[0])[i] ? String(holesFor(pids[0])[i]) : '·')]
+           : [el('span',{style:'font-size:16px;font-weight:700;'}, String(i+1))]);
+  }));
+  screen.appendChild(el('div',{class:'score-foot'},[
+    strip,
+    el('div',{style:'display:flex;gap:12px;'},[
+      el('button',{class:'nav-btn',disabled:h===0,onclick:()=>goHole(h-1)}, '‹ Hole '+Math.max(1,h)),
+      el('button',{class:'nav-btn next',onclick:advance}, (h===17 ? 'Finish' : 'Hole '+(h+2))+' ›')
+    ])
+  ]));
+  app.appendChild(screen);
+  // Keep the current hole in view in the strip.
+  const on = strip.querySelector('.on');
+  if(on) strip.scrollLeft = on.offsetLeft - strip.clientWidth/2 + on.clientWidth/2;
+}
+
+// Chooses up to four players to score together.
+function renderScorePicker(app, round){
+  const st = formState('__scorePickState', ()=>({}));
+  if(st.id!==round.id){ const mine = myPidIn(round); st.id = round.id; st.picked = new Set(players.some(p=>p.id===mine) ? [mine] : []); st.open = false; }
+  const card = el('div',{class:'card'});
+  card.appendChild(el('button',{class:'btn',style:'width:100%;',onclick:()=>{ st.open = !st.open; render(); }},'Score hole by hole'));
+  if(st.open){
+    card.appendChild(el('div',{class:'small-note',style:'margin:10px 0 4px;'},'Choose yourself, or up to four players to score together.'));
+    const ids = round.playerIds||[];
+    const list = ids.length ? ids.map(pid=>({id:pid, name:nameOf(round,pid)})) : [];
+    const mine = myPidIn(round);
+    if(!list.some(p=>p.id===mine)) list.push({id:mine, name:myName()});
+    st.picked.forEach(id=>{ if(!list.some(p=>p.id===id)) st.picked.delete(id); });
+    list.sort((a,b)=>a.name.localeCompare(b.name)).forEach(p=>{
+      card.appendChild(checkRow(p.name, st.picked.has(p.id), v=>{ if(v) st.picked.add(p.id); else st.picked.delete(p.id); render(); },
+        !st.picked.has(p.id) && st.picked.size>=4));
+    });
+    card.appendChild(el('button',{class:'btn',style:'width:100%;margin-top:8px;',disabled:!st.picked.size,onclick:async()=>{
+      const pids = list.filter(p=>st.picked.has(p.id)).map(p=>p.id);
+      const join = pids.filter(pid=>!ids.includes(pid));
+      if(join.length){
+        const ok = await updateRoundFields(round.id, {
+          playerIds: firebase.firestore.FieldValue.arrayUnion(...join),
+          roundPlayers: firebase.firestore.FieldValue.arrayUnion(...join.map(pid=>({id:pid, name:list.find(p=>p.id===pid).name}))),
+          ...Object.fromEntries(join.map(pid=>['scores.'+pid, {holes:Array(18).fill(0), gross:0}]))
+        });
+        if(!ok) return;
+      }
+      st.open = false;
+      go('score', pids.length===1 ? {id:round.id, pid:pids[0]} : {id:round.id, pids});
+    }},'Start scoring'));
+  }
+  app.appendChild(card);
+}

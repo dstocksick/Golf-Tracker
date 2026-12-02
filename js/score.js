@@ -1,19 +1,21 @@
-/* ---------- home, start a round, hole-by-hole scoring, my stats ---------- */
+/* ---------- home, start a round, photo reading for one card, my stats ---------- */
 function openRound(round){
   if(round.type==='personal'){
     if(round.complete===false && round.ownerId===me.uid) return go('score',{id:round.id, pid:round.ownerId});
     return go('player-round',{id:round.id, pid:round.playerIds[0]});
   }
-  if(round.groupId!==currentGroupId){ currentGroupId = round.groupId; store('golf.group', round.groupId); refreshDerived(); }
+  if(round.groupId && round.groupId!==currentGroupId && groupOf(round.groupId)){ currentGroupId = round.groupId; store('golf.group', round.groupId); refreshDerived(); }
   go(round.complete===false ? 'live' : 'round-summary', {id:round.id});
 }
 
 function roundLine(round){
   const group = round.groupId ? groupOf(round.groupId) : null;
+  const event = eventById(round.eventId);
+  const where = group ? group.name : (event ? event.name : 'No group');
   return el('div',{class:'player-line round-item',onclick:()=>openRound(round)},[
     el('div',{},[
       el('div',{style:'font-weight:600;'}, `${round.date} — ${round.course||'No course'}`),
-      el('div',{class:'muted'}, round.type==='personal' ? 'Personal round' : `Team round · ${group ? group.name : 'group'} · ${(round.playerIds||[]).length} players`)
+      el('div',{class:'muted'}, round.type==='personal' ? 'Personal round' : `Team round · ${where} · ${(round.playerIds||[]).length} players`)
     ]),
     el('span',{class:'muted'},'›')
   ]);
@@ -28,30 +30,45 @@ function renderHome(app){
   }
   app.appendChild(el('button',{class:'btn',style:'width:100%;margin-bottom:14px;padding:14px;',onclick:()=>go('new-round')},'Start a round'));
 
-  const mine = new Set(groups.map(g=>g.playerOf && g.playerOf[me.uid]).filter(Boolean));
-  const recent = allRounds().filter(r=>!r.deletedAt && r.complete!==false && (r.ownerId===me.uid && r.type==='personal' || (r.playerIds||[]).some(p=>mine.has(p))))
+  const recent = [...personalRounds, ...myTeamRounds()].filter(r=>!r.deletedAt && r.complete!==false)
     .sort(byDateDesc).slice(0,5);
   const card = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'},'Your recent rounds')]);
   if(!recent.length) card.appendChild(el('div',{class:'empty'},'No rounds yet.'));
   recent.forEach(r=>card.appendChild(roundLine(r)));
   app.appendChild(card);
   if(!groups.length) app.appendChild(el('div',{class:'card'},[
-    el('div',{style:'font-size:14px;margin-bottom:8px;'},'Playing with others? Join their group with an invite code, or start your own.'),
+    el('div',{style:'font-size:14px;margin-bottom:8px;'},'Playing with others? You can start a team round or event as it is, or join a group with an invite code.'),
     el('button',{class:'btn secondary',onclick:()=>go('group')},'Join or create a group')
   ]));
 }
 
 /* ---------- start a round ---------- */
 function renderStartRound(app){
-  const group = currentGroup();
-  const st = formState('__startState', ()=>({type: group ? 'team' : 'personal', course:'', courseId:null, tee:'', date:todayStr(), eventId:undefined, share:false, error:null}));
-  if(!group) st.type = 'personal';
+  const from = route.params.eventId ? eventById(route.params.eventId) : null;
+  const st = formState('__startState', ()=>({
+    type: from || currentGroup() || allEvents().length ? 'team' : 'personal',
+    course:'', courseId:null, tee:'', date:todayStr(),
+    groupId: from ? (from.groupId && groupOf(from.groupId) ? from.groupId : '') : (currentGroupId||''),
+    eventId: from ? from.id : undefined,
+    share:false, picked:null, pickKey:null, guests:[], guestName:'', money:{...DEFAULT_MONEY}, error:null
+  }));
+  if(st.groupId && !groupOf(st.groupId)) st.groupId = '';
+  const group = st.groupId ? groupOf(st.groupId) : null;
+  const shareGroup = currentGroup();
+  const team = st.type==='team';
+
+  // Events that fit the chosen group. With no group: events without one, or from a group I am not in.
+  const options = allEvents().filter(e=> group ? e.groupId===group.id : !(e.groupId && groupOf(e.groupId)));
+  const auto = eventOn(st.date, group ? group.id : null);
+  const eventId = st.eventId===undefined ? (auto ? auto.id : '') : st.eventId;
+  const event = options.find(e=>e.id===eventId) || null;
 
   const kind = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'},'Start a round')]);
   kind.appendChild(el('div',{style:'display:flex;gap:8px;'},[['personal','Personal'],['team','Team']].map(([v,label])=>
-    el('button',{class: st.type===v ? 'btn' : 'btn ghost', style:'flex:1;', disabled: v==='team' && !group, onclick:()=>{ st.type = v; render(); }}, label))));
-  kind.appendChild(el('div',{class:'small-note'}, st.type==='personal' ? 'Just you. No teams or money.' : `Players, teams and money games for ${group.name}.`));
-  if(st.type==='team' && groups.length>1) kind.appendChild(field('Group', selectOf(groups.map(g=>[g.id,g.name]), group.id, v=>{ currentGroupId = v; store('golf.group', v); st.eventId = undefined; render(); })));
+    el('button',{class: st.type===v ? 'btn' : 'btn ghost', style:'flex:1;', onclick:()=>{ st.type = v; render(); }}, label))));
+  kind.appendChild(el('div',{class:'small-note'}, !team ? 'Just you. No teams or money.' : 'Players, teams and money games.'));
+  if(team && groups.length) kind.appendChild(el('div',{style:'margin-top:10px;'}, field('Group', selectOf([...groups.map(g=>[g.id,g.name]), ['','No group']], st.groupId,
+    v=>{ st.groupId = v; st.eventId = undefined; if(v){ currentGroupId = v; store('golf.group', v); } render(); }))));
   app.appendChild(kind);
 
   const card = el('div',{class:'card'});
@@ -92,13 +109,28 @@ function renderStartRound(app){
   date.addEventListener('change', ()=>{ st.date = date.value; render(); });
   card.appendChild(field('Round date', date));
 
-  if(st.type==='team' && currentEvents().length){
-    const auto = eventOn(st.date);
-    const chosen = st.eventId===undefined ? (auto ? auto.id : '') : st.eventId;
-    card.appendChild(field('Event', selectOf([['','None'], ...currentEvents().map(e=>[e.id,e.name])], chosen, v=>{ st.eventId = v; })));
-  }
-  if(st.type==='personal' && group) card.appendChild(checkRow('Share this round with '+group.name, st.share, v=>{ st.share = v; }));
+  if(team && options.length) card.appendChild(field('Event', selectOf([['','None'], ...options.map(e=>[e.id,e.name])], event ? event.id : '', v=>{ st.eventId = v; render(); })));
+  if(!team && shareGroup) card.appendChild(checkRow('Share this round with '+shareGroup.name, st.share, v=>{ st.share = v; }));
   app.appendChild(card);
+
+  const myPid = (group && group.playerOf && group.playerOf[me.uid]) || (event && event.playerOf && event.playerOf[me.uid]) || me.uid;
+  let candidates = [];
+  if(team){
+    candidates = playerPool(group && group.id, event);
+    if(!candidates.some(p=>p.id===myPid)) candidates.push({...selfPlayer(), id:myPid});
+    // Start with the event's players ticked, or just me.
+    const key = st.groupId+'|'+(event ? event.id : '');
+    if(st.pickKey!==key){
+      const inEvent = Object.keys((event && event.players) || {});
+      st.pickKey = key;
+      st.picked = new Set([...(inEvent.length ? inEvent : [myPid]), ...st.guests.map(g=>g.id)]);
+    }
+    const who = el('div',{class:'card'});
+    who.appendChild(playerPicker(st, candidates, 'Who is playing?'));
+    who.appendChild(el('div',{class:'small-note'},'You can also add players once the round has started.'));
+    app.appendChild(who);
+    if(!group && !event) app.appendChild(moneyDetails(st));
+  }
   if(st.error) app.appendChild(errorText(st.error));
 
   app.appendChild(el('button',{class:'btn',style:'width:100%;',onclick:async()=>{
@@ -110,21 +142,29 @@ function renderStartRound(app){
       course: match ? match.name : typed, courseId: match ? match.key : courseKey(typed), tee: st.tee || '',
       complete:false, deletedAt:null, sharedGroupId:null
     };
-    let data;
-    if(st.type==='personal'){
-      data = {...base, groupId:null, eventId:null, sharedGroupId: st.share && group ? group.id : null,
+    let data, chosen = [];
+    if(!team){
+      data = {...base, groupId:null, eventId:null, sharedGroupId: st.share && shareGroup ? shareGroup.id : null,
         playerIds:[me.uid], roundPlayers:[{id:me.uid, name:myName()}],
         scores:{[me.uid]:{holes:Array(18).fill(0), gross:0, dots:0}}};
     } else {
-      const auto = eventOn(st.date);
-      data = {...base, groupId:group.id, eventId: (st.eventId===undefined ? (auto && auto.id) : st.eventId) || null,
-        money:{...DEFAULT_MONEY, ...(group.money||{})}, playerIds:[], roundPlayers:[], scores:{}};
+      const money = group ? {...DEFAULT_MONEY, ...(group.money||{})} : (event ? {...DEFAULT_MONEY, ...(event.money||{})} : cleanMoney(st.money));
+      if(!money){ st.error = MONEY_RULE; render(); return; }
+      const all = [...candidates, ...st.guests.filter(g=>!candidates.some(c=>c.id===g.id))];
+      chosen = all.filter(p=>st.picked.has(p.id));
+      data = {...base, groupId: group ? group.id : null, eventId: event ? event.id : null, money,
+        playerIds: chosen.map(p=>p.id), roundPlayers: chosen.map(p=>({id:p.id, name:p.name})), scores:{},
+        noDots: chosen.filter(p=>event && ((event.players||{})[p.id]||{}).noDots).map(p=>p.id)};
     }
-    if(await createRound(id, data)){
-      delete window.__startState;
-      if(data.type==='personal') go('score',{id, pid:me.uid});
-      else go('live',{id});
+    if(!(await createRound(id, data))) return;
+    // Remember new guests so they can be picked again and claim their history later.
+    for(const g of st.guests.filter(g=>chosen.some(p=>p.id===g.id))){
+      if(group) await guarded(()=>groupRef(group.id).collection('players').doc(g.id).set({name:g.name, scorecardName:'', uid:null, claimUid:null}));
+      if(event) await guarded(()=>api('eventAddGuest',{eid:event.id, name:g.name, id:g.id}));
     }
+    delete window.__startState;
+    if(data.type==='personal') go('score',{id, pid:me.uid});
+    else go('live',{id});
   }},'Start round'));
 }
 
@@ -132,104 +172,6 @@ function renderStartRound(app){
 function lastTeeAt(courseId){
   const r = allRounds().filter(r=>r.courseId===courseId && r.tee).sort(byDateDesc)[0];
   return r ? r.tee : '';
-}
-
-/* ---------- hole by hole ---------- */
-function renderScore(app){
-  const round = findRound(route.params.id);
-  const pid = route.params.pid;
-  if(!round){ app.appendChild(el('div',{class:'card'},'Loading round…')); return; }
-  const personal = round.type==='personal';
-  const s = (round.scores||{})[pid] || {};
-  const holes = eighteenHoles(s.holes);
-  const list = key => Array.from({length:18}, (_,i)=> Array.isArray(s[key]) && s[key][i]!==undefined ? s[key][i] : null);
-  const putts = list('putts'), fairway = list('fairway'), penalty = list('penalty');
-  const par = roundPar(round);
-  const course = courseForRound(round);
-  const tee = course ? (course.tees||[]).find(t=>t.name===round.tee) || playedTee(course) : null;
-  const st = formState('__scoreState', ()=>({}));
-  const key = round.id+':'+pid;
-  if(st.key!==key){ const first = holes.findIndex(h=>!h); st.key = key; st.hole = first<0 ? 0 : first; st.rows = null; st.error = null; st.busy = false; }
-  const h = st.hole;
-
-  const save = changes=>{
-    const fields = {};
-    Object.entries(changes).forEach(([k,v])=>{ fields[`scores.${pid}.${k}`] = v; });
-    if(changes.holes) fields[`scores.${pid}.gross`] = sumArr(changes.holes);
-    updateRoundFields(round.id, fields);
-  };
-  const setAt = (arr, v)=>{ const copy = arr.slice(); copy[h] = v; return copy; };
-
-  const head = el('div',{class:'card'},[
-    el('button',{class:'link-btn',onclick:()=>go(personal ? 'home' : 'live', personal ? {} : {id:round.id})}, personal ? '‹ Home' : '‹ Live leaderboard'),
-    el('h3',{style:'margin:4px 0 0;'}, `${round.course||'Round'} — ${nameOf(round,pid)}`),
-    el('div',{class:'muted'}, `${round.date}${round.tee ? ' · '+round.tee+' tees' : ''}`)
-  ]);
-  const toPar = par ? holesToPar(holes, par) : null;
-  head.appendChild(el('div',{style:'font-weight:700;font-size:18px;margin-top:6px;'},
-    `Score ${sumArr(holes)}` + (toPar!==null ? ` (${toParText(toPar)})` : '') + ` · ${holes.filter(v=>v>0).length}/18 holes`));
-  if(!personal){
-    const teams = Math.max(0, ...Object.values(round.scores||{}).map(x=>x.team||0));
-    head.appendChild(field('Your team', selectOf([['','No team'], ...Array.from({length:Math.max(teams+1,2)}, (_,i)=>[i+1,'Team '+(i+1)])], s.team||'',
-      v=>save({team: Number(v) || firebase.firestore.FieldValue.delete()}))));
-  }
-  app.appendChild(head);
-
-  const stepper = (label, value, onMinus, onPlus)=> el('div',{class:'row',style:'padding:8px 0;'},[
-    el('div',{style:'font-weight:600;'}, label),
-    el('div',{style:'display:flex;align-items:center;gap:12px;'},[
-      el('button',{class:'btn ghost step',onclick:onMinus,'aria-label':'Less '+label},'−'),
-      el('div',{style:'min-width:34px;text-align:center;font-size:24px;font-weight:700;'}, value),
-      el('button',{class:'btn ghost step',onclick:onPlus,'aria-label':'More '+label},'+')
-    ])
-  ]);
-
-  const card = el('div',{class:'card'});
-  const info = [par ? 'Par '+par[h] : null, tee && tee.yardages[h] ? tee.yardages[h]+' yds' : null, course && course.strokeIndex && course.strokeIndex[h] ? 'HCP '+course.strokeIndex[h] : null].filter(Boolean).join(' · ');
-  card.appendChild(el('div',{style:'text-align:center;'},[el('h3',{style:'margin:0;font-size:26px;'}, 'Hole '+(h+1)), el('div',{class:'muted'}, info||'No card on file')]));
-  const start = par ? par[h] : 4;
-  card.appendChild(stepper('Strokes', holes[h] ? String(holes[h]) : '–',
-    ()=>save({holes:setAt(holes, holes[h] ? Math.max(1, holes[h]-1) : start-1)}),
-    ()=>save({holes:setAt(holes, holes[h] ? holes[h]+1 : start)})));
-  card.appendChild(el('button',{class:'btn secondary',style:'width:100%;',onclick:()=>save({holes:setAt(holes, start)})}, par ? 'Made par' : 'Score 4'));
-  card.appendChild(el('div',{class:'small-note',style:'margin-top:12px;'},'Optional extras'));
-  card.appendChild(stepper('Putts', putts[h]===null ? '–' : String(putts[h]),
-    ()=>save({putts:setAt(putts, Math.max(0, (putts[h]===null ? 2 : putts[h])-1))}),
-    ()=>save({putts:setAt(putts, putts[h]===null ? 2 : putts[h]+1)})));
-  if(!par || par[h]>3){
-    card.appendChild(el('div',{class:'row',style:'padding:8px 0;'},[
-      el('div',{style:'font-weight:600;'},'Fairway'),
-      el('div',{style:'display:flex;gap:8px;'},[[true,'Hit'],[false,'Missed']].map(([v,label])=>
-        el('button',{class: fairway[h]===v ? 'btn small' : 'btn ghost small',onclick:()=>save({fairway:setAt(fairway, fairway[h]===v ? null : v)})}, label)))
-    ]));
-  }
-  card.appendChild(stepper('Penalties', penalty[h]===null ? '0' : String(penalty[h]),
-    ()=>save({penalty:setAt(penalty, Math.max(0, (penalty[h]||0)-1))}),
-    ()=>save({penalty:setAt(penalty, (penalty[h]||0)+1)})));
-  card.appendChild(el('div',{style:'display:flex;gap:10px;margin-top:10px;'},[
-    el('button',{class:'btn ghost',style:'flex:1;',disabled:h===0,onclick:()=>{ st.hole = h-1; render(); }},'‹ Previous'),
-    el('button',{class:'btn',style:'flex:1;',disabled:h===17,onclick:()=>{ st.hole = h+1; render(); }},'Next hole ›')
-  ]));
-  app.appendChild(card);
-
-  const strip = el('div',{class:'card'},[el('div',{style:'display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:4px;'},
-    holes.map((v,i)=> el('button',{class:'hole-chip'+(i===h?' on':''),onclick:()=>{ st.hole = i; render(); window.scrollTo(0,0); }},
-      [el('span',{style:'font-size:9px;opacity:.6;'}, String(i+1)), el('span',{style:'font-weight:700;'}, v ? String(v) : '–')])))]);
-  app.appendChild(strip);
-
-  if(personal) renderPersonalPhoto(app, st, round, pid, holes, save);
-
-  if(personal && round.complete===false){
-    const played = holes.filter(v=>v>0).length;
-    app.appendChild(el('button',{class:'btn',style:'width:100%;margin-bottom:10px;',disabled:!played,onclick:async()=>{
-      if(await updateRoundFields(round.id,{complete:true})) go('player-round',{id:round.id, pid});
-    }}, played===18 ? 'Finish round' : `Finish round (${played}/18 holes)`));
-    app.appendChild(el('div',{style:'text-align:center;'}, confirmAction('round:'+round.id, 'Delete this round', async()=>{ await deleteRoundDoc(round.id); go('home'); }, 'Delete?')));
-  } else if(personal){
-    app.appendChild(el('button',{class:'btn',style:'width:100%;',onclick:()=>go('player-round',{id:round.id, pid})},'Done'));
-  } else {
-    app.appendChild(el('button',{class:'btn',style:'width:100%;',onclick:()=>go('live',{id:round.id})},'Back to leaderboard'));
-  }
 }
 
 // Read your own card instead of tapping it in.
@@ -282,9 +224,12 @@ function extraStats(entries){
     const putts = s.putts || [];
     if(validHoles(holes) && putts.length && holes.every((_,i)=>putts[i]!==null && putts[i]!==undefined)){ out.puttRounds++; out.putts += sumArr(putts); }
     holes.forEach((h,i)=>{
-      if(s.fairway && (s.fairway[i]===true || s.fairway[i]===false)){ out.fairways++; if(s.fairway[i]) out.fairwayHit++; }
-      // Green in regulation: reached with two putts to spare.
-      if(par && h>0 && putts[i]!==null && putts[i]!==undefined){ out.girHoles++; if(h - putts[i] <= par[i]-2) out.gir++; }
+      const f = s.fairway && s.fairway[i];
+      if(f!==null && f!==undefined){ out.fairways++; if(f===true || f==='hit') out.fairwayHit++; }
+      // Green in regulation: as recorded, otherwise worked out from putts.
+      const green = s.green && s.green[i];
+      if(green){ out.girHoles++; if(green==='hit') out.gir++; }
+      else if(par && h>0 && putts[i]!==null && putts[i]!==undefined){ out.girHoles++; if(h - putts[i] <= par[i]-2) out.gir++; }
     });
     if(Array.isArray(s.penalty)){ out.penaltyRounds++; out.penalties += sumArr(s.penalty); }
   });
@@ -293,12 +238,7 @@ function extraStats(entries){
 
 function myEntries(){
   const out = personalRounds.filter(r=>r.complete!==false).map(round=>({round, pid:me.uid}));
-  groups.forEach(g=>{
-    const pid = g.playerOf && g.playerOf[me.uid];
-    const data = groupData[g.id];
-    if(!pid || !data) return;
-    data.rounds.filter(r=>r.complete!==false && !r.deletedAt && (r.playerIds||[]).includes(pid)).forEach(round=>out.push({round, pid}));
-  });
+  myTeamRounds().filter(r=>r.complete!==false).forEach(round=>out.push({round, pid:myPidIn(round)}));
   return out.sort((a,b)=>byDateDesc(a.round,b.round));
 }
 

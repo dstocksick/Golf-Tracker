@@ -132,10 +132,20 @@ Also agreed: anyone can create an account; joining a group needs its invite code
 | N14 | Profile page and account deletion (see PR1 to PR5) | Deletion rules agreed | Which profile fields? |
 | N15 | Roles and permissions (see RL1 to RL7) | Agreed | none |
 
+### Added from feedback, 2026-12-02 (built on `experiment`)
+- **F1** Initials at the top right open the profile; there is no Profile tab. Optional first and last name.
+- **F2** Profile shows the email with an Edit link; the password is asked for only when saving. Password fields appear after "Change password".
+- **F3** Players can be added to an event: from the group, as guests, or by event invite code for people outside it.
+- **F4** A person can be in one group, several or none. Events and team rounds work without a group.
+- **F5** Guests can be added wherever players are picked, and can claim their history later (not for a one-off round with no group or event).
+- **F6** Hole-by-hole scoring follows the "Hole Score Entry" design, for one player or a group of up to four. Fairway: left, hit, right. Green: long, short, left, right, hit.
+
+This replaces the earlier decision that events belong to one group.
+
 ### N12 Events
 - **EV1** Users can create an event, such as the Lake Open.
 - **EV2** A round can be designated as part of an event.
-- **EV3** Any group member can create an event.
+- **EV3** Any signed-in user can create an event, with or without a group.
 
 ### N14 Profile and account deletion
 - **PR1** Each user has a profile page to update their personal information.

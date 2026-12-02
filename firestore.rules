@@ -11,6 +11,13 @@ service cloud.firestore {
     function member(gid) { return signedIn() && gid != null && me() in group(gid).memberIds; }
     function groupAdmin(gid) { return signedIn() && gid != null && me() in group(gid).adminIds; }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function event(eid) { return get(/databases/$(database)/documents/events/$(eid)).data; }
+    // In the event directly (creator or joined by code) or through its group.
+    function eventAccess(eid) {
+      return signedIn() && eid != null
+        && (me() in event(eid).memberUids
+            || (event(eid).groupId != null && member(event(eid).groupId)));
+    }
 
     // App admins are added by hand in the console (or by the local seed script).
     match /admins/{uid} {
@@ -44,13 +51,24 @@ service cloud.firestore {
               && request.resource.data.claimUid == me());
         allow delete: if appAdmin() || (groupAdmin(gid) && resource.data.uid == null);
       }
+    }
 
-      match /events/{eid} {
-        allow read: if member(gid) || appAdmin();
-        allow create: if member(gid) && request.resource.data.createdBy == me();
-        allow update, delete: if appAdmin() || groupAdmin(gid)
-          || (member(gid) && resource.data.createdBy == me());
-      }
+    // Events stand on their own; a group is optional. Joining, leaving and
+    // deleting go through the api function.
+    match /events/{eid} {
+      allow read: if signedIn() && (me() in resource.data.memberUids
+        || (resource.data.groupId != null && member(resource.data.groupId))
+        || appAdmin());
+      allow create: if appAdmin() || (signedIn()
+        && request.resource.data.ownerId == me()
+        && request.resource.data.memberUids == [me()]
+        && request.resource.data.playerOf.keys().hasOnly([me()])
+        && (request.resource.data.groupId == null || member(request.resource.data.groupId)));
+      allow update: if appAdmin() || (signedIn()
+        && (resource.data.ownerId == me()
+            || (resource.data.groupId != null && groupAdmin(resource.data.groupId)))
+        && !changed().hasAny(['ownerId', 'groupId', 'memberUids', 'playerOf']));
+      allow delete: if appAdmin();
     }
 
     // One shared course list.
@@ -65,6 +83,7 @@ service cloud.firestore {
         resource.data.ownerId == me()
         || (resource.data.groupId != null && member(resource.data.groupId))
         || (resource.data.sharedGroupId != null && member(resource.data.sharedGroupId))
+        || (resource.data.get('eventId', null) != null && eventAccess(resource.data.eventId))
         || appAdmin());
 
       allow create: if appAdmin() || (signedIn()
@@ -75,12 +94,30 @@ service cloud.firestore {
               && (request.resource.data.sharedGroupId == null || member(request.resource.data.sharedGroupId)))
             || (request.resource.data.type == 'team'
               && request.resource.data.sharedGroupId == null
-              && member(request.resource.data.groupId))));
+              && (request.resource.data.groupId == null || member(request.resource.data.groupId))
+              && (request.resource.data.get('eventId', null) == null || eventAccess(request.resource.data.eventId)))));
 
+      // Who is part of a team round: its group, its event, or (with neither) whoever started it.
+      function inRound() {
+        return (resource.data.groupId != null && member(resource.data.groupId))
+          || (resource.data.groupId == null && resource.data.ownerId == me())
+          || (resource.data.get('eventId', null) != null && eventAccess(resource.data.eventId));
+      }
+      function roundAdmin() {
+        return (resource.data.groupId != null && groupAdmin(resource.data.groupId))
+          || (resource.data.groupId == null
+              && (resource.data.ownerId == me()
+                  || (resource.data.get('eventId', null) != null && event(resource.data.eventId).ownerId == me())));
+      }
+      function onlyScoreOf(pid) {
+        return request.resource.data.scores.diff(resource.data.scores).affectedKeys().hasOnly([pid]);
+      }
       function scoresOnlyMine() {
         return changed().hasOnly(['scores'])
-          && request.resource.data.scores.diff(resource.data.scores).affectedKeys()
-               .hasOnly([group(resource.data.groupId).playerOf.get(me(), '-')]);
+          && ((resource.data.groupId != null && member(resource.data.groupId)
+                && onlyScoreOf(group(resource.data.groupId).playerOf.get(me(), '-')))
+              || (resource.data.get('eventId', null) != null && eventAccess(resource.data.eventId)
+                && onlyScoreOf(event(resource.data.eventId).playerOf.get(me(), me()))));
       }
       function notRemoved() {
         return resource.data.deletedAt == null && request.resource.data.deletedAt == null;
@@ -91,16 +128,19 @@ service cloud.firestore {
         && (
           // Personal round: its owner.
           (resource.data.type == 'personal' && resource.data.ownerId == me()
+            && !changed().hasAny(['eventId'])
             && (request.resource.data.sharedGroupId == null || member(request.resource.data.sharedGroupId)))
           // Team round.
-          || (resource.data.type == 'team' && member(resource.data.groupId)
+          || (resource.data.type == 'team' && inRound()
               && request.resource.data.sharedGroupId == null
+              && (!changed().hasAny(['eventId']) || request.resource.data.eventId == null
+                  || eventAccess(request.resource.data.eventId))
               && (
-                // Group admin: anything, but a locked round can only be removed or restored.
-                (groupAdmin(resource.data.groupId)
+                // Admin: anything, but a locked round can only be removed or restored.
+                (roundAdmin()
                   && (resource.data.get('locked', false) == false || changed().hasOnly(['deletedAt'])))
                 || (resource.data.get('locked', false) == false && notRemoved() && (
-                  // Live round: any member adds scores.
+                  // Live round: anyone in it adds scores.
                   (resource.data.complete == false && !changed().hasAny(['money']))
                   // Finished: whoever started it, or a player fixing their own score.
                   || resource.data.ownerId == me()
@@ -114,8 +154,8 @@ service cloud.firestore {
         // A live team round with no scores can be cancelled.
         || (resource.data.type == 'team' && resource.data.complete == false
             && resource.data.scores.size() == 0
-            && member(resource.data.groupId)
-            && (resource.data.ownerId == me() || groupAdmin(resource.data.groupId)))));
+            && inRound()
+            && (resource.data.ownerId == me() || roundAdmin()))));
     }
   }
 }

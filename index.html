@@ -148,7 +148,36 @@ table.sc .sc-tot{font-weight:700;width:32px;}
 .tile{border:1px solid var(--line);border-radius:var(--radius-sm);padding:8px 6px;text-align:center;}
 .tile-value{font-size:19px;font-weight:700;}
 .tile-label{font-size:10.5px;opacity:.6;font-weight:600;line-height:1.25;}
-#testBadge{display:none;background:var(--gold);color:#fff;font-size:10px;font-weight:700;border-radius:999px;padding:2px 8px;margin-top:4px;}
+.avatar{width:40px;height:40px;border-radius:50%;border:2px solid var(--gold);background:var(--paper);color:var(--fairway);font-weight:700;font-size:15px;cursor:pointer;padding:0;flex:0 0 auto;}
+body.scoring header.top, body.scoring nav.tabs{display:none;}
+body.scoring .wrap{padding-bottom:0;overflow-x:visible;}
+.score-screen{display:flex;flex-direction:column;gap:12px;max-width:480px;margin:0 auto;}
+.score-top{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:15px;font-weight:600;color:#4A5145;}
+.score-sub{text-align:center;font-size:14px;font-weight:600;color:#4A5145;}
+.score-label{font-size:14px;font-weight:700;letter-spacing:.12em;color:#4A5145;}
+.score-card{background:var(--card);border-radius:18px;box-shadow:var(--shadow);padding:16px;}
+.sign-btn{border-radius:999px;border:2px solid var(--fairway);background:var(--card);color:var(--fairway);font-weight:500;line-height:1;padding:0;cursor:pointer;flex:0 0 auto;touch-action:manipulation;}
+.sign-btn.plus{border:none;background:var(--fairway);color:#fff;}
+.dot-btn{border-radius:50%;border:3px dashed var(--gold);background:var(--card);padding:0;cursor:pointer;touch-action:manipulation;}
+.dot-btn.on{border-style:solid;background:var(--gold);}
+.symbol-btn{width:64px;height:56px;display:flex;align-items:center;justify-content:center;border-radius:14px;border:2px solid var(--line);background:var(--card);color:var(--fairway);cursor:pointer;padding:0;touch-action:manipulation;}
+.symbol-btn.on{background:var(--fairway);border-color:var(--fairway);color:#fff;}
+.score-foot{position:sticky;bottom:0;background:var(--paper);padding:8px 0 14px;display:flex;flex-direction:column;gap:8px;z-index:10;}
+.hole-strip{display:flex;gap:6px;overflow-x:auto;position:relative;padding-bottom:2px;}
+.strip-chip{flex:0 0 44px;height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:0;cursor:pointer;}
+.strip-chip.done{background:var(--sand-2);}
+.strip-chip.on{background:var(--fairway);border-color:var(--fairway);color:#fff;}
+.nav-btn{flex:1;height:60px;border-radius:16px;border:2px solid var(--fairway);background:var(--card);color:var(--fairway);font-size:19px;font-weight:700;cursor:pointer;}
+.nav-btn.next{flex:1.4;border:none;background:var(--fairway);color:#fff;}
+.nav-btn:disabled{opacity:.4;}
+.hole-strip{scrollbar-width:none;}
+.hole-strip::-webkit-scrollbar{display:none;}
+body.scoring main{padding-top:10px;}
+.score-screen.compact{gap:6px;}
+.score-screen.compact .strip-chip{height:38px;}
+.score-screen.compact .nav-btn{height:48px;}
+.score-screen.compact .score-foot{padding:4px 0 8px;gap:6px;}
+#testBadge{display:none;background:var(--gold);color:#fff;font-size:10px;font-weight:700;border-radius:999px;padding:2px 8px;margin-top:4px;white-space:nowrap;}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
@@ -161,7 +190,10 @@ table.sc .sc-tot{font-weight:700;width:32px;}
       <h1 id="title">Golf Tracker</h1>
       <div class="sub">powered by Settle up Golf</div>
     </div>
-    <div class="sub" style="text-align:right;"><div id="statusLine">Loading…</div><span id="testBadge">TEST COPY</span></div>
+    <div style="display:flex;align-items:center;gap:10px;align-self:center;">
+      <div class="sub" style="text-align:right;"><div id="statusLine">Loading…</div><span id="testBadge">TEST COPY</span></div>
+      <button class="avatar" id="avatar" type="button" aria-label="Your profile" style="display:none;"></button>
+    </div>
   </div>
 </header>
 <nav class="tabs" id="tabs"></nav>
@@ -173,6 +205,7 @@ table.sc .sc-tot{font-weight:700;width:32px;}
 <script src="js/group.js"></script>
 <script src="js/events.js"></script>
 <script src="js/score.js"></script>
+<script src="js/hole.js"></script>
 <script>
 /* ---------- courses (linked to rounds by name, so past rounds pick up card info added later) ---------- */
 function courseKey(name){ return String(name||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,''); }
@@ -235,9 +268,14 @@ function renderTabs(){
   elWrap.style.display = me ? '' : 'none';
   const group = me ? currentGroup() : null;
   document.getElementById('title').textContent = group ? group.name : 'Golf Tracker';
+  document.body.classList.toggle('scoring', !!me && route.view==='score');
+  const avatar = document.getElementById('avatar');
+  avatar.style.display = me ? '' : 'none';
   if(!me) return;
+  avatar.textContent = myInitials();
+  avatar.onclick = ()=> go('profile');
   const live = liveRounds().length;
-  const tabs = [['home','Home'],['history','History'],['stats','Stats'],['events','Events'],['group','Group'],['courses','Courses'],['profile','Profile']];
+  const tabs = [['home','Home'],['history','History'],['stats','Stats'],['events','Events'],['group','Group'],['courses','Courses']];
   const families = {
     home:['home','new-round','live','score'], history:['history','round-summary','player-round','team-results'],
     events:['events','event'], group:['group','teams'], courses:['courses','course-edit']
@@ -338,6 +376,8 @@ function nameOf(round, pid){
   const data = round && round.groupId && groupData[round.groupId];
   const current = data && data.players.find(p=>p.id===pid);
   if(current) return current.name;
+  const event = round && eventById(round.eventId);
+  if(event && event.players && event.players[pid]) return event.players[pid].name;
   const rp = ((round && round.roundPlayers)||[]).find(p=>p.id===pid);
   if(rp) return rp.name;
   const p = players.find(p=>p.id===pid);
@@ -922,6 +962,7 @@ function defaultHoleRange(st){
 function renderEditRound(app){
   const st = window.__newRoundState;
   const target = st && findRound(st.editingId);
+  const events = target ? allEvents().filter(e=> e.id===target.eventId || (target.groupId ? e.groupId===target.groupId : !(e.groupId && groupOf(e.groupId)))) : [];
   if(!target){ app.appendChild(el('div',{class:'card'},[el('div',{class:'empty'},'Pick a round to edit from History.'), el('button',{class:'btn',onclick:()=>go('history')},'History')])); return; }
   const isCompletingLive = target.complete===false;
   if(!st.holeRange) st.holeRange = defaultHoleRange(st);
@@ -968,9 +1009,9 @@ function renderEditRound(app){
   dateInput.value = st.date;
   dateInput.onchange = e=> st.date = e.target.value;
   dateCard.appendChild(el('div',{class:'field',style:'margin-bottom:0;'},[el('label',{},'Round date'), dateInput]));
-  if(currentEvents().length){
+  if(events.length){
     dateCard.appendChild(el('div',{class:'field',style:'margin:12px 0 0;'},[el('label',{},'Event'),
-      selectOf([['','None'], ...currentEvents().map(e=>[e.id,e.name])], st.eventId||'', v=>{ st.eventId = v; })]));
+      selectOf([['','None'], ...events.map(e=>[e.id,e.name])], st.eventId||'', v=>{ st.eventId = v; })]));
   }
   app.appendChild(dateCard);
 
@@ -1084,7 +1125,7 @@ function renderEditRound(app){
     const name = (st.course||'').trim();
     const match = knownCourses().find(c=>c.name.toLowerCase()===name.toLowerCase());
     const courseId = name===(target.course||'') ? courseIdOf(target) : (match ? match.key : courseKey(name));
-    const ok = await updateRoundFields(roundId, { date: st.date, course: name, courseId, eventId: st.eventId || null, playerIds: ids, roundPlayers, scores, complete:true });
+    const ok = await updateRoundFields(roundId, { date: st.date, course: name, courseId, eventId: st.eventId || null, playerIds: ids, roundPlayers, scores, noDots:[], complete:true });
     if(!ok){ st.error = 'That could not be saved.'; render(); return; }
     window.__newRoundState = null;
     go('round-summary', {id: roundId});
@@ -1129,7 +1170,9 @@ function validHoles(h){
 
 
 function renderTeamResults(app){
-  const rlist = finishedRounds();
+  const asked = findRound(route.params.id);
+  const rlist = finishedRounds().slice();
+  if(asked && asked.type==='team' && asked.complete!==false && !rlist.some(r=>r.id===asked.id)) rlist.unshift(asked);
   if(!rlist.length){
     app.appendChild(el('div',{class:'card'},el('div',{class:'empty'},'No completed rounds yet — finish a round to see results here.')));
     return;
@@ -1262,25 +1305,14 @@ function renderLiveLeaderboard(app){
 
   const headCard = el('div',{class:'card'});
   headCard.appendChild(el('h3',{style:'margin:0;'}, round.course ? `${round.date} — ${round.course}` : round.date));
-  headCard.appendChild(el('div',{class:'small-note'},'Live round — scores update here for everyone in the group.'));
+  headCard.appendChild(el('div',{class:'small-note'},'Live round — scores update here for everyone in it.'));
   const liveCourseInfo = courseSummaryText(courseForRound(round));
   if(liveCourseInfo) headCard.appendChild(el('div',{class:'small-note'}, liveCourseInfo));
   const event = round.eventId ? eventById(round.eventId) : null;
   if(event) headCard.appendChild(el('div',{class:'small-note'}, 'Event: '+event.name));
   app.appendChild(headCard);
 
-  const myPid = myPlayerId(round.groupId);
-  app.appendChild(el('button',{class:'btn',style:'width:100%;margin-bottom:14px;',onclick:async()=>{
-    if(!(round.playerIds||[]).includes(myPid)){
-      const ok = await updateRoundFields(round.id, {
-        playerIds: firebase.firestore.FieldValue.arrayUnion(myPid),
-        roundPlayers: firebase.firestore.FieldValue.arrayUnion({id:myPid, name:(players.find(p=>p.id===myPid)||{}).name || myName()}),
-        ['scores.'+myPid]: {holes:Array(18).fill(0), gross:0}
-      });
-      if(!ok) return;
-    }
-    go('score',{id:round.id, pid:myPid});
-  }},'Enter my score hole by hole'));
+  renderScorePicker(app, round);
 
   const importCard = el('div',{class:'card'});
   importCard.appendChild(el('h3',{style:'margin:0 0 8px;'},'Import from scorecard photo'));
@@ -1350,7 +1382,7 @@ function renderLiveLeaderboard(app){
   } else {
     const livePar = roundPar(round);
     const rows = ids.map(pid=>{
-      const s = round.scores[pid] || {};
+      const s = (round.scores||{})[pid] || {};
       const holes = Array.isArray(s.holes) ? s.holes : [];
       const played = holes.filter(h=>h>0);
       return { pid, team: s.team, holesPlayed: played.length, total: played.reduce((a,b)=>a+b,0), toPar: holesToPar(holes, livePar) };
@@ -1399,14 +1431,37 @@ function renderLiveLeaderboard(app){
       });
     })));
   }
+  renderLiveGuest(indCard, round);
   app.appendChild(indCard);
 
   app.appendChild(el('button',{class:'btn secondary',style:'width:100%;',onclick:()=>{ editRound(round); }},'Review & complete round'));
-  const canCancel = !Object.keys(round.scores||{}).length && (round.ownerId===me.uid || isGroupAdmin(round.groupId));
+  const canCancel = !Object.keys(round.scores||{}).length && (round.ownerId===me.uid || isRoundAdmin(round));
   if(canCancel) app.appendChild(el('div',{style:'text-align:center;margin-top:12px;'},
     confirmAction('cancel:'+round.id, 'Cancel this round', async()=>{ if(await deleteRoundDoc(round.id)) go('home'); }, 'Cancel round?')));
-  else if(isGroupAdmin(round.groupId)) app.appendChild(el('div',{style:'text-align:center;margin-top:12px;'},
+  else if(isRoundAdmin(round)) app.appendChild(el('div',{style:'text-align:center;margin-top:12px;'},
     confirmAction('cancel:'+round.id, 'Remove this round', async()=>{ if(await updateRoundFields(round.id,{deletedAt:new Date().toISOString()})) go('home'); }, 'Remove? It can be restored for 30 days.')));
+}
+
+// Someone without a sign-in joining a live round.
+function renderLiveGuest(card, round){
+  const st = formState('__liveGuestState', ()=>({name:''}));
+  card.appendChild(el('div',{style:'display:flex;gap:8px;margin-top:10px;'},[
+    boundInput(st,'name',{placeholder:'Add a guest by name',maxlength:'30'}),
+    el('button',{class:'btn secondary',onclick:async()=>{
+      const name = (st.name||'').trim();
+      if(!name) return;
+      st.name = '';
+      const id = uid();
+      const ok = await updateRoundFields(round.id, {
+        playerIds: firebase.firestore.FieldValue.arrayUnion(id),
+        roundPlayers: firebase.firestore.FieldValue.arrayUnion({id, name}),
+        ['scores.'+id]: {holes:Array(18).fill(0), gross:0}
+      });
+      if(!ok) return;
+      if(round.groupId && groupOf(round.groupId)) await guarded(()=>groupRef(round.groupId).collection('players').doc(id).set({name, scorecardName:'', uid:null, claimUid:null}));
+      if(eventById(round.eventId)) await guarded(()=>api('eventAddGuest',{eid:round.eventId, name, id}));
+    }},'Add')
+  ]));
 }
 
 function renderTeams(app){
@@ -1506,19 +1561,26 @@ function renderHistory(app){
   const group = currentGroup();
   const st = formState('__historyState', ()=>({tab:'group'}));
   const tab = group ? st.tab : 'mine';
-  if(group) app.appendChild(el('div',{style:'display:flex;gap:8px;margin-bottom:14px;'},[['group','Group rounds'],['mine','My personal rounds']].map(([v,label])=>
+  if(group) app.appendChild(el('div',{style:'display:flex;gap:8px;margin-bottom:14px;'},[['group','Group rounds'],['mine','My rounds']].map(([v,label])=>
     el('button',{class: tab===v ? 'btn small' : 'btn ghost small', style:'flex:1;', onclick:()=>{ st.tab = v; render(); }}, label))));
 
   if(tab==='mine'){
-    const mine = personalRounds.filter(r=>r.complete!==false);
+    // My personal rounds, plus team rounds that are not part of the chosen group.
+    const team = allRounds().filter(r=>r.type==='team' && !r.deletedAt && r.complete!==false && !(group && r.groupId===group.id)
+      && (r.ownerId===me.uid || (r.playerIds||[]).includes(myPidIn(r))));
+    const mine = [...personalRounds.filter(r=>r.complete!==false), ...team].sort(byDateDesc);
     const card = el('div',{class:'card'});
-    if(!mine.length) card.appendChild(el('div',{class:'empty'},'No personal rounds yet.'));
-    mine.forEach(r=>card.appendChild(el('div',{class:'player-line round-item',onclick:()=>openRound(r)},[
-      el('div',{},[el('div',{style:'font-weight:600;'}, `${r.date} — ${r.course||'No course'}`),
-        el('div',{class:'muted'}, `Score ${scoreOf(r,r.ownerId).gross}${r.sharedGroupId ? ' · shared' : ' · private'}`)]),
-      el('span',{class:'muted'},'›')
-    ])));
+    if(!mine.length) card.appendChild(el('div',{class:'empty'},'No rounds yet.'));
+    mine.forEach(r=>{
+      if(r.type==='team'){ card.appendChild(roundLine(r)); return; }
+      card.appendChild(el('div',{class:'player-line round-item',onclick:()=>openRound(r)},[
+        el('div',{},[el('div',{style:'font-weight:600;'}, `${r.date} — ${r.course||'No course'}`),
+          el('div',{class:'muted'}, `Personal · score ${scoreOf(r,r.ownerId).gross}${r.sharedGroupId ? ' · shared' : ' · private'}`)]),
+        el('span',{class:'muted'},'›')
+      ]));
+    });
     app.appendChild(card);
+    renderRemovedOwnRounds(app);
     return;
   }
 
@@ -1596,6 +1658,19 @@ function renderHistory(app){
       ]));
     }
   });
+}
+
+// Removed team rounds that belong to no group.
+function renderRemovedOwnRounds(app){
+  const cutoff = new Date(Date.now() - 30*86400000).toISOString();
+  const removed = allRounds().filter(r=>r.type==='team' && !r.groupId && r.deletedAt && r.deletedAt>cutoff && isRoundAdmin(r));
+  if(!removed.length) return;
+  const card = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'},'Removed rounds'), el('div',{class:'small-note'},'Can be restored for 30 days.')]);
+  removed.forEach(r=>card.appendChild(el('div',{class:'player-line'},[
+    el('div',{}, `${r.date} — ${r.course||'No course'}`),
+    el('button',{class:'link-btn',onclick:()=>updateRoundFields(r.id,{deletedAt:null})},'Restore')
+  ])));
+  app.appendChild(card);
 }
 
 function renderStats(app){
@@ -1780,8 +1855,8 @@ function renderPlayerRound(app){
   }
   app.appendChild(card);
 
-  const mine = round.type==='personal' ? round.ownerId===me.uid : pid===myPlayerId(round.groupId);
-  const canEdit = !round.locked && (mine || (round.type==='team' && (round.ownerId===me.uid || isGroupAdmin(round.groupId))));
+  const mine = round.type==='personal' ? round.ownerId===me.uid : pid===myPidIn(round);
+  const canEdit = !round.locked && (mine || (round.type==='team' && (round.ownerId===me.uid || isRoundAdmin(round))));
   if(canEdit) app.appendChild(el('button',{class:'btn secondary',style:'width:100%;margin-bottom:12px;',onclick:()=>go('score',{id:round.id, pid})},'Edit hole by hole'));
   if(round.type==='personal' && mine){
     const group = currentGroup();
@@ -1804,7 +1879,7 @@ function renderRoundSummary(app){
   const money = moneyOf(round);
 
   const head = el('div',{class:'card'});
-  const canEdit = !round.locked && (round.ownerId===me.uid || isGroupAdmin(round.groupId));
+  const canEdit = !round.locked && (round.ownerId===me.uid || isRoundAdmin(round));
   head.appendChild(el('div',{class:'row'},[
     el('h3',{style:'margin:0;'}, round.course ? `${round.date} — ${round.course}` : round.date),
     canEdit ? el('button',{class:'btn ghost small',onclick:()=>editRound(round)},'Edit scores') : null
@@ -1821,7 +1896,7 @@ function renderRoundSummary(app){
   round.playerIds.slice().sort((a,b)=> (scoreOf(round,a).gross||999)-(scoreOf(round,b).gross||999)).forEach(pid=>{
     const tp = fullToPar(pid);
     const raw = (round.scores||{})[pid] || {};
-    scoreTable.appendChild(el('tr',{},[el('td',{},nameOf(round,pid)), el('td',{}, raw.former ? '–' : String(scoreOf(round,pid).gross)), ...(showToPar ? [el('td',{}, tp===null ? '–' : toParText(tp))] : []), el('td',{}, raw.former || raw.noDots ? '–' : String(raw.dots||0))]));
+    scoreTable.appendChild(el('tr',{},[el('td',{},nameOf(round,pid)), el('td',{}, raw.former ? '–' : String(scoreOf(round,pid).gross)), ...(showToPar ? [el('td',{}, tp===null ? '–' : toParText(tp))] : []), el('td',{}, raw.former || raw.noDots || (round.noDots||[]).includes(pid) ? '–' : String(raw.dots||0))]));
   });
   head.appendChild(scoreTable);
   app.appendChild(head);
@@ -1849,7 +1924,7 @@ function renderRoundSummary(app){
     app.appendChild(dotsCard);
   }
 
-  if(isGroupAdmin(round.groupId)){
+  if(isRoundAdmin(round)){
     app.appendChild(el('div',{style:'text-align:center;margin-top:6px;'}, confirmAction('round:'+round.id, 'Remove this round', async()=>{
       if(await updateRoundFields(round.id,{deletedAt:new Date().toISOString()})) go('history');
     }, 'Remove? It can be restored for 30 days.')));
@@ -2133,7 +2208,7 @@ function editRound(round){
     selected: new Set(round.playerIds),
     entries: Object.fromEntries(round.playerIds.map(pid=>{
       const s = scoreOf(round,pid);
-      const entry = {gross: s.gross, dots: s.dots};
+      const entry = {gross: s.gross || '', dots: s.dots||0};
       if(typeof s.greenies==='number') entry.greenies = s.greenies;
       if(Array.isArray(s.holes)) entry.holes = s.holes;
       if(s.team) entry.team = s.team;
@@ -2149,7 +2224,7 @@ function editRound(round){
     importReview: null,
     nextTeam: Math.max(0, ...round.playerIds.map(pid=>(scoreOf(round,pid).team||0))) + 1
   };
-  round.playerIds.forEach(pid=>{ const s = (round.scores||{})[pid]; if(s && s.noDots) window.__newRoundState.entries[pid].noDots = true; });
+  round.playerIds.forEach(pid=>{ const s = (round.scores||{})[pid]; if((s && s.noDots) || (round.noDots||[]).includes(pid)) window.__newRoundState.entries[pid].noDots = true; });
   go('edit-round');
 }
 

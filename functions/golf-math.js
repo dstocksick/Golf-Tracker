@@ -27,8 +27,9 @@
   function computeDots(round) {
     const money = moneyOf(round);
     const totals = {};
+    const out = round.noDots || [];
     const ids = money.dotsOn ?
-      (round.playerIds || []).filter((pid) => !((round.scores || {})[pid] || {}).noDots) :
+      (round.playerIds || []).filter((pid) => !out.includes(pid) && !((round.scores || {})[pid] || {}).noDots) :
       [];
     ids.forEach((pid) => {
       totals[pid] = Number(((round.scores || {})[pid] || {}).dots) || 0;
@@ -126,7 +127,7 @@
     const leaders = res.teams.filter((t) => t.total === lowest);
     const winner = leaders.length === 1 ? leaders[0] : null;
     const refundTotal = winner ? winner.players.length * REFUND : 0;
-    const greenieOf = (pid) => Number(round.scores[pid].greenies) || 0;
+    const greenieOf = (pid) => Number(((round.scores || {})[pid] || {}).greenies) || 0;
     const greenieCount = ids.reduce((s, pid) => s + greenieOf(pid), 0);
     const greenieTotal = greenieCount * greenieValue;
     const remaining = pot - refundTotal - greenieTotal;
@@ -214,6 +215,7 @@
       roundPlayers,
       scores,
     };
+    if (round.noDots) fields.noDots = round.noDots.map(swap);
     if (round.complete === false) {
       fields.playerIds = fields.playerIds.filter((id) => id !== anonId);
       fields.roundPlayers = roundPlayers.filter((p) => p.id !== anonId);
