@@ -80,7 +80,8 @@ function renderScore(app){
     } else leave();
   };
 
-  const screen = el('div',{class:'score-screen'+(pids.length===4 ? ' compact' : '')});
+  const screen = el('div',{class:'score-screen'+(pids.length===4 ? ' compact' : '')+(solo ? ' solo' : '')});
+  const below = el('div',{});
   const top = el('div',{class:'score-top'},[
     el('button',{class:'link-btn',onclick:leave}, personal ? '‹ Close' : '‹ Leaderboard'),
     el('span',{}, (round.course||'Round') + (round.tee ? ' · '+round.tee : ''))
@@ -108,83 +109,86 @@ function renderScore(app){
     const pid = pids[0];
     const s = scoreFor(pid);
     const holes = holesFor(pid);
-    screen.appendChild(el('div',{class:'score-sub'}, `${nameOf(round,pid)} · ${totals(pid).text}`));
-    screen.appendChild(el('div',{style:'text-align:center;'},[
-      el('div',{class:'score-label'},'HOLE'),
-      el('div',{class:'display',style:'font-size:72px;line-height:1;font-weight:700;color:var(--fairway);'}, String(h+1)),
-      el('div',{style:'font-size:18px;font-weight:600;'}, holeInfo)
-    ]));
-    screen.appendChild(el('div',{class:'score-card',style:'text-align:center;padding:20px 16px;'},[
-      el('div',{class:'score-label'},'SCORE'),
-      el('div',{style:'display:flex;align-items:center;justify-content:space-between;'},[
-        signButton(pid, -1, 92, 56),
-        el('div',{class:'display',style:`font-size:${holes[h]>9 ? 100 : 132}px;line-height:1;font-weight:700;min-width:90px;color:${holes[h] ? 'var(--ink)' : '#C9C4B2'};`}, String(holes[h] || start)),
-        signButton(pid, 1, 92, 56)
+    screen.appendChild(el('div',{class:'row'},[
+      el('div',{style:'display:flex;align-items:baseline;gap:8px;'},[
+        el('span',{class:'score-label'},'HOLE'),
+        el('span',{class:'display',style:'font-size:44px;line-height:1;font-weight:700;color:var(--fairway);'}, String(h+1))
       ]),
-      el('div',{style:'font-size:20px;font-weight:700;color:var(--fairway);min-height:26px;'}, holes[h] ? scoreName(holes[h], par && par[h]) : 'Tap + or − (starts at par)')
+      el('div',{style:'text-align:right;min-width:0;'},[
+        el('div',{style:'font-size:15px;font-weight:600;'}, holeInfo),
+        el('div',{class:'score-sub',style:'text-align:right;font-size:13px;'}, `${nameOf(round,pid)} · ${totals(pid).text}`)
+      ])
+    ]));
+    screen.appendChild(el('div',{class:'score-card row',style:'padding:10px 16px;'},[
+      signButton(pid, -1, 64, 40),
+      el('div',{style:'text-align:center;'},[
+        el('div',{class:'display',style:`font-size:60px;line-height:1;font-weight:700;color:${holes[h] ? 'var(--ink)' : '#C9C4B2'};`}, String(holes[h] || start)),
+        el('div',{style:'font-size:14px;font-weight:700;color:var(--fairway);height:18px;'}, holes[h] ? scoreName(holes[h], par && par[h]) : 'tap + / −')
+      ]),
+      signButton(pid, 1, 64, 40)
     ]));
 
     if(dotsInPlay(round, pid)){
-      const count = holeList(s, 'dotHoles')[h] || 0;
-      screen.appendChild(el('div',{class:'score-card',style:'display:flex;flex-direction:column;align-items:center;gap:12px;'},[
-        el('div',{class:'score-label',style:'display:flex;justify-content:space-between;width:100%;'},[el('span',{},'DOTS'), el('span',{}, count+' of 3')]),
-        dotRow(pid, 80)
+      screen.appendChild(el('div',{class:'score-card row',style:'padding:8px 16px;'},[
+        el('span',{class:'score-label'},'DOTS'),
+        dotRow(pid, 44)
       ]));
     }
 
     const fairway = holeList(s, 'fairway'), green = holeList(s, 'green'), putts = holeList(s, 'putts'), penalty = holeList(s, 'penalty');
-    const extras = el('div',{class:'score-card'});
-    const symbolButton = (key, list, value, kind, label)=>{
+    const symbolButton = (key, list, value, label)=>{
       const on = list[h]===value;
       return el('button',{class:'symbol-btn'+(on ? ' on' : ''),'aria-label':label,'aria-pressed':String(on),
-        onclick:()=>save(pid, {[key]: withAt(list, h, on ? null : value)})}, symbol(kind));
+        onclick:()=>save(pid, {[key]: withAt(list, h, on ? null : value)})}, symbol(value));
     };
-    const heading = (title, chosen)=> el('div',{class:'score-label',style:'display:flex;justify-content:space-between;margin-bottom:8px;'},[el('span',{},title), el('span',{}, chosen||'')]);
-    if(!par || par[h]>3){
-      // Older rounds stored fairways as hit or missed.
-      const shown = fairway.map(v=> v===true ? 'hit' : v);
-      extras.appendChild(heading('FAIRWAY', {left:'Left', hit:'Hit', right:'Right'}[shown[h]] || (fairway[h]===false ? 'Missed' : '')));
-      extras.appendChild(el('div',{style:'display:flex;justify-content:center;gap:12px;margin-bottom:16px;'},[
-        symbolButton('fairway', shown, 'left', 'left', 'Fairway missed left'),
-        symbolButton('fairway', shown, 'hit', 'hit', 'Fairway hit'),
-        symbolButton('fairway', shown, 'right', 'right', 'Fairway missed right')
-      ]));
-    }
-    extras.appendChild(heading('GREEN', {long:'Long', short:'Short', left:'Left', right:'Right', hit:'Hit'}[green[h]]));
-    const cell = (value, label)=> symbolButton('green', green, value, value, label);
-    extras.appendChild(el('div',{style:'display:grid;grid-template-columns:repeat(3,64px);justify-content:center;gap:8px;margin-bottom:16px;'},[
-      el('span'), cell('long','Green missed long'), el('span'),
-      cell('left','Green missed left'), cell('hit','Green hit'), cell('right','Green missed right'),
-      el('span'), cell('short','Green missed short'), el('span')
-    ]));
-    const stepper = (label, value, onMinus, onPlus)=> el('div',{class:'row',style:'padding:6px 0;'},[
-      el('div',{class:'score-label'}, label),
-      el('div',{style:'display:flex;align-items:center;gap:12px;'},[
-        el('button',{class:'btn ghost step',onclick:onMinus,'aria-label':'Fewer '+label.toLowerCase()},'−'),
-        el('div',{style:'min-width:34px;text-align:center;font-size:24px;font-weight:700;'}, value),
-        el('button',{class:'btn ghost step',onclick:onPlus,'aria-label':'More '+label.toLowerCase()},'+')
-      ])
+    const column = (title, chosen, body)=> el('div',{style:'display:flex;flex-direction:column;align-items:center;gap:6px;'},[
+      el('div',{class:'score-label',style:'font-size:12px;height:16px;'}, title + (chosen ? ' · '+chosen : '')), body
     ]);
-    extras.appendChild(stepper('PUTTS', putts[h]===null ? '–' : String(putts[h]),
-      ()=>save(pid, {putts: withAt(putts, h, Math.max(0, (putts[h]===null ? 2 : putts[h])-1))}),
-      ()=>save(pid, {putts: withAt(putts, h, putts[h]===null ? 2 : putts[h]+1)})));
-    extras.appendChild(stepper('PENALTIES', String(penalty[h]||0),
-      ()=>save(pid, {penalty: withAt(penalty, h, Math.max(0, (penalty[h]||0)-1))}),
-      ()=>save(pid, {penalty: withAt(penalty, h, (penalty[h]||0)+1)})));
-    screen.appendChild(extras);
+    const cross = cells => el('div',{style:'display:grid;grid-template-columns:repeat(3,44px);gap:4px;'}, cells);
+
+    // Older rounds stored fairways as hit or missed.
+    const shown = fairway.map(v=> v===true ? 'hit' : v);
+    const fairwayBody = (!par || par[h]>3)
+      ? cross([symbolButton('fairway', shown, 'left', 'Fairway missed left'), symbolButton('fairway', shown, 'hit', 'Fairway hit'), symbolButton('fairway', shown, 'right', 'Fairway missed right')])
+      : el('div',{class:'muted',style:'width:140px;text-align:center;line-height:44px;'},'Par 3');
+    const greenCell = (value, label)=> symbolButton('green', green, value, label);
+    const stepper = (label, value, onMinus, onPlus)=> column(label, '', el('div',{style:'display:flex;align-items:center;gap:6px;'},[
+      el('button',{class:'btn ghost step',onclick:onMinus,'aria-label':'Fewer '+label.toLowerCase()},'−'),
+      el('div',{style:'min-width:40px;text-align:center;font-size:22px;font-weight:700;'}, value),
+      el('button',{class:'btn ghost step',onclick:onPlus,'aria-label':'More '+label.toLowerCase()},'+')
+    ]));
+    // Fairway, putts and penalties down the left; the green cross on the right.
+    screen.appendChild(el('div',{class:'score-card',style:'display:flex;justify-content:space-between;align-items:stretch;padding:10px 8px;'},[
+      el('div',{style:'display:flex;flex-direction:column;gap:10px;'},[
+        column('FAIRWAY', {left:'Left', hit:'Hit', right:'Right'}[shown[h]] || (fairway[h]===false ? 'Missed' : ''), fairwayBody),
+        stepper('PUTTS', putts[h]===null ? '–' : String(putts[h]),
+          ()=>save(pid, {putts: withAt(putts, h, Math.max(0, (putts[h]===null ? 2 : putts[h])-1))}),
+          ()=>save(pid, {putts: withAt(putts, h, putts[h]===null ? 2 : putts[h]+1)})),
+        stepper('PENALTIES', String(penalty[h]||0),
+          ()=>save(pid, {penalty: withAt(penalty, h, Math.max(0, (penalty[h]||0)-1))}),
+          ()=>save(pid, {penalty: withAt(penalty, h, (penalty[h]||0)+1)}))
+      ]),
+      el('div',{style:'display:flex;flex-direction:column;justify-content:center;'},[
+        column('GREEN', {long:'Long', short:'Short', left:'Left', right:'Right', hit:'Hit'}[green[h]], cross([
+          el('span'), greenCell('long','Green missed long'), el('span'),
+          greenCell('left','Green missed left'), greenCell('hit','Green hit'), greenCell('right','Green missed right'),
+          el('span'), greenCell('short','Green missed short'), el('span')
+        ]))
+      ])
+    ]));
 
     if(!personal){
       const teams = Math.max(0, ...Object.values(round.scores||{}).map(x=>x.team||0));
-      screen.appendChild(field('Team', selectOf([['','No team'], ...Array.from({length:Math.max(teams+1,2)}, (_,i)=>[i+1,'Team '+(i+1)])], s.team||'',
+      below.appendChild(field('Team', selectOf([['','No team'], ...Array.from({length:Math.max(teams+1,2)}, (_,i)=>[i+1,'Team '+(i+1)])], s.team||'',
         v=>save(pid, {team: Number(v) || firebase.firestore.FieldValue.delete()}))));
     }
-    if(personal) renderPersonalPhoto(screen, st, round, pid, holes, changes=>save(pid, changes));
+    if(personal) renderPersonalPhoto(below, st, round, pid, holes, changes=>save(pid, changes));
     if(personal && round.complete===false){
       const played = totals(pid).played;
-      if(played && played<18) screen.appendChild(el('button',{class:'btn secondary',style:'width:100%;',onclick:async()=>{
+      if(played && played<18) below.appendChild(el('button',{class:'btn secondary',style:'width:100%;',onclick:async()=>{
         if(await updateRoundFields(round.id,{complete:true})) go('player-round',{id:round.id, pid});
       }}, `Finish round now (${played}/18 holes)`));
-      screen.appendChild(el('div',{style:'text-align:center;'}, confirmAction('round:'+round.id, 'Delete this round', async()=>{ await deleteRoundDoc(round.id); go('home'); }, 'Delete?')));
+      below.appendChild(el('div',{style:'text-align:center;'}, confirmAction('round:'+round.id, 'Delete this round', async()=>{ await deleteRoundDoc(round.id); go('home'); }, 'Delete?')));
     }
   } else {
     const size = GROUP_SIZES[pids.length] || GROUP_SIZES[4];
@@ -232,6 +236,7 @@ function renderScore(app){
     ])
   ]));
   app.appendChild(screen);
+  if(below.childNodes.length){ below.className = 'score-screen'; below.style.paddingBottom = '20px'; app.appendChild(below); }
   // Keep the current hole in view in the strip.
   const on = strip.querySelector('.on');
   if(on) strip.scrollLeft = on.offsetLeft - strip.clientWidth/2 + on.clientWidth/2;
