@@ -141,7 +141,7 @@ Also agreed: anyone can create an account; joining a group needs its invite code
 - **PR1** Each user has a profile page to update their personal information.
 - **PR2** A user can completely delete their account and all of their data.
 - **PR3** A user can delete only their own data, never anyone else's (exceptions in N15).
-- **PR4** Final results (winner, skins, payouts) are saved when a team round is completed.
+- **PR4** Final results (winner, skins, payouts) are preserved. As built: the server saves them just before a player's data is erased.
 - **PR5** Deleting an account erases the user's name and hole scores. Other players' scores and saved results stay unchanged, and those results are locked.
 
 ### N15 Roles and permissions
