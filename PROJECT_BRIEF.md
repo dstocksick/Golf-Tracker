@@ -20,7 +20,7 @@ Built 2026-12-02 and **live on `master` since 2026-12-03**. This section describ
 | `index.html` | Markup, CSS, and the views carried over from v1.2 (live round, completion, results, history, courses, routing) |
 | `js/core.js` | Environment, sign-in state, Firestore listeners, writes |
 | `js/account.js` | Sign in/up/reset, profile, download data, delete account |
-| `js/group.js` | Join/create group, members and guests, claims, money rules form |
+| `js/group.js` | My groups (opens to members, guests, invite, manage), join and create views, invite links (`#join=CODE`), claims, money rules form |
 | `js/events.js` | Events (players, guests, invite codes), standings, settle up, player picker |
 | `js/score.js` | Home, Start Round, photo reading for one card, My stats |
 | `js/hole.js` | Hole-by-hole screens (one player, or two to four) and the player chooser |
@@ -44,6 +44,8 @@ Built 2026-12-02 and **live on `master` since 2026-12-03**. This section describ
 **Hole-by-hole design** follows the user's Design artifact "Hole Score Entry". In a With others round the scoring screen has a Leaderboard button that slides out names, holes played, scores and dots (plus team score and skins). Dots are always counted, in every round; the money setting "Bet on dots" only decides whether they are paid out. Dots on the one-player screen are worked out from what is recorded (one each for fairway hit, green hit, and one putt or none; no fairway dot on a par 3); the screen for 2 to 4 players has no such inputs, so dots are tapped there. Pressing Next or Finish records par for any score left untouched (and 2 putts on the one-player screen); going back or tapping a hole number does not.
 
 **Groups are social only.** Rounds and events never belong to a group. A round is visible to its starter, its players, members of its event, and anyone who shares a group with the starter or a player (past rounds included); a personal round marked private is visible only to its owner. Seeing is not editing: only the starter or app admin removes a round. Events are managed by their creator. Money settings are set per round (prefilled from your last) or per event. A group admin only manages members and the invite code. Guests belong to whoever added them; that person approves a claim, which moves the guest's rounds and events to the claimer.
+
+**Group page and invites:** the Group tab lists your groups; opening one shows its people and makes it the current group. Any member can invite: Invite someone shows the code and sends a link from the phone (share menu, or text and email links where the browser has none). The app sends nothing itself. Opening a `#join=CODE` link keeps the code until sign-in, then shows Join group with it filled in. Search and pending invites are step 2 (see `TODO.md`).
 
 **Playing with others:** the two round types are shown as Just me (`personal`) and With others (`team`). Starting With others offers to join any live round on that course and date that you can see (api `joinRound`). In a live round each person changes their own card (`ownCard: [uid]`) plus cards they have taken on for people not keeping their own (`keeps: {uid: [pid]}`); adding a player takes on their card. The starter can fix anything, sets teams and money, and completes the round. Money games start switched off.
 

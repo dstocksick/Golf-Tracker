@@ -19,6 +19,7 @@ function renderAuth(app){
   const creating = st.mode==='signup', resetting = st.mode==='reset';
   const card = el('div',{class:'card'});
   card.appendChild(el('h3',{style:'margin-top:0;'}, creating ? 'Create your account' : (resetting ? 'Reset your password' : 'Sign in')));
+  if(store('golf.join')) card.appendChild(okText('You have been invited to a group. Sign in or create an account to join.'));
   const form = el('form',{novalidate:'novalidate'});
   if(creating){
     form.appendChild(field('Display name (what others see)', boundInput(st,'name',{autocomplete:'nickname',maxlength:'30'})));

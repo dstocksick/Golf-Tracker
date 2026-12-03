@@ -12,7 +12,7 @@ exports.api = onRequest({cors: true, timeoutSeconds: 120}, handleApi);
 
 // Read-only data for the owner's cloud Claude sessions (see readonly.js).
 const readonlyApiKey = defineSecret("READONLY_API_KEY");
-const readonlyOwnerUid = defineString("READONLY_OWNER_UID");
+const readonlyOwnerUid = defineString("READONLY_OWNER_UID", {default: ""});
 exports.readonly = onRequest({secrets: [readonlyApiKey]}, makeReadonly({
   key: () => readonlyApiKey.value(),
   ownerUid: () => readonlyOwnerUid.value(),

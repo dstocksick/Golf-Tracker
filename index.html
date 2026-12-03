@@ -293,7 +293,7 @@ function renderTabs(){
   const tabs = [['home','Home'],['history','History'],['stats','Stats'],['events','Events'],['group','Group'],['courses','Courses']];
   const families = {
     home:['home','new-round','live','score'], history:['history','round-summary','player-round','team-results'],
-    events:['events','event'], group:['group','teams'], courses:['courses','course-edit']
+    events:['events','event'], group:['group','group-join','group-create','teams'], courses:['courses','course-edit']
   };
   tabs.forEach(([id,label])=>{
     const b = document.createElement('button');
@@ -499,11 +499,12 @@ const VIEWS = {
   home: renderHome, 'new-round': renderStartRound, live: renderLiveLeaderboard, score: renderScore,
   'edit-round': renderEditRound, history: renderHistory, 'round-summary': renderRoundSummary,
   'player-round': renderPlayerRound, 'team-results': renderTeamResults, stats: renderStats,
-  events: renderEvents, event: renderEvent, group: renderGroup, teams: renderTeams,
+  events: renderEvents, event: renderEvent, group: renderGroup, 'group-join': renderGroupJoin, 'group-create': renderGroupCreate, teams: renderTeams,
   courses: renderCourses, 'course-edit': renderCourseEdit, profile: renderProfile
 };
 
 function render(){
+  if(me) openPendingInvite();
   refreshDerived();
   renderTabs();
   const app = document.getElementById('app');

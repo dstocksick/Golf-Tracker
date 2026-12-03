@@ -1,5 +1,24 @@
-/* ---------- groups: join, create, members and guests ---------- */
-function groupState(){ return formState('__groupState', ()=>({newName:'', code:'', guest:'', error:null, message:null, busy:false})); }
+/* ---------- groups: my groups, join, create, invite ---------- */
+// An invite link ends in #join=CODE. The part after # never reaches a web server.
+// The code is kept until the person has signed in or made an account.
+function readInviteLink(){
+  const found = location.hash.match(/^#join=([A-Za-z0-9]{6})$/);
+  if(!found) return;
+  store('golf.join', found[1].toUpperCase());
+  history.replaceState(null, '', location.pathname + location.search);
+}
+readInviteLink();
+window.addEventListener('hashchange', ()=>{ readInviteLink(); render(); });
+// Called on every render once signed in: show the join view with the code filled in.
+function openPendingInvite(){
+  const code = store('golf.join');
+  if(!code) return;
+  store('golf.join', '');
+  groupState().code = code;
+  route = { view:'group-join', params:{} };
+}
+
+function groupState(){ return formState('__groupState', ()=>({newName:'', code:'', guest:'', open:null, invite:false, manage:false, error:null, message:null, busy:false})); }
 
 async function groupAction(st, work, done){
   st.error = null; st.message = null; st.busy = true; render();
@@ -9,6 +28,20 @@ async function groupAction(st, work, done){
   render();
 }
 
+function goGroups(view){
+  const st = groupState();
+  st.error = null; st.message = null;
+  go(view);
+}
+
+// After joining or creating: back to the list with that group open.
+function showGroup(st, gid, message){
+  currentGroupId = gid; store('golf.group', gid);
+  st.open = gid; st.invite = false; st.manage = false;
+  go('group');
+  st.message = message;
+}
+
 // One box for both kinds of invite code.
 function renderJoinCode(app){
   const st = groupState();
@@ -16,24 +49,35 @@ function renderJoinCode(app){
   card.appendChild(field('Group or event code', boundInput(st,'code',{autocomplete:'off',autocapitalize:'characters',maxlength:'6'})));
   card.appendChild(el('button',{class:'btn',disabled:st.busy,onclick:()=>groupAction(st, ()=>api('join',{code:st.code}), out=>{
     st.code = '';
-    if(out.kind==='group'){ currentGroupId = out.id; store('golf.group', out.id); }
-    st.message = out.already ? 'You are already in '+out.name+'.' : 'Joined '+out.name+'.';
+    const message = out.already ? 'You are already in '+out.name+'.' : 'Joined '+out.name+'.';
+    if(out.kind==='group' && route.view==='group-join') showGroup(st, out.id, message);
+    else{
+      if(out.kind==='group'){ currentGroupId = out.id; store('golf.group', out.id); }
+      st.message = message;
+    }
   })},'Join'));
-  if(route.view!=='group'){
-    if(st.error) card.appendChild(errorText(st.error));
-    if(st.message) card.appendChild(okText(st.message));
-  }
+  if(st.error) card.appendChild(errorText(st.error));
+  if(st.message) card.appendChild(okText(st.message));
   app.appendChild(card);
 }
 
-function renderJoinCreate(app){
-  const st = groupState();
+const backToGroups = () => el('button',{class:'link-btn',style:'margin-bottom:10px;',onclick:()=>goGroups('group')},'‹ My groups');
+
+function renderGroupJoin(app){
+  app.appendChild(backToGroups());
   renderJoinCode(app);
-  const card = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'}, groups.length ? 'Create another group' : 'Create a group')]);
-  card.appendChild(field('New group name', boundInput(st,'newName',{maxlength:'60'})));
-  card.appendChild(el('button',{class:'btn secondary',disabled:st.busy,onclick:()=>groupAction(st, ()=>api('createGroup',{name:st.newName}), out=>{
-    st.newName = ''; currentGroupId = out.gid; store('golf.group', out.gid); st.message = 'Group created.';
+}
+
+function renderGroupCreate(app){
+  const st = groupState();
+  app.appendChild(backToGroups());
+  const card = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'},'Create a group')]);
+  card.appendChild(field('Group name', boundInput(st,'newName',{maxlength:'60'})));
+  card.appendChild(el('button',{class:'btn',disabled:st.busy,onclick:()=>groupAction(st, ()=>api('createGroup',{name:st.newName}), out=>{
+    st.newName = '';
+    showGroup(st, out.gid, 'Group created.');
   })},'Create group'));
+  if(st.error) card.appendChild(errorText(st.error));
   app.appendChild(card);
 }
 
@@ -55,26 +99,34 @@ function renderClaims(app, st){
   app.appendChild(card);
 }
 
-function renderGroup(app){
-  const st = groupState();
-  const group = currentGroup();
-  if(st.error) app.appendChild(errorText(st.error));
-  if(st.message) app.appendChild(okText(st.message));
-  renderClaims(app, st);
-  if(!group){ renderJoinCreate(app); return; }
+// The app sends nothing itself: the message goes from the person's own phone.
+function inviteBox(st, group, admin){
+  const link = location.origin + location.pathname + '#join=' + group.inviteCode;
+  const subject = `Join ${group.name} on FlagstickIQ`;
+  const message = `${subject}: ${link} (invite code ${group.inviteCode})`;
+  const box = el('div',{class:'team-block',style:'margin-top:10px;'});
+  box.appendChild(el('div',{class:'muted'},'Invite code'));
+  box.appendChild(el('div',{style:'font-size:22px;font-weight:700;letter-spacing:3px;margin-bottom:8px;'}, group.inviteCode));
+  const buttons = el('div',{style:'display:flex;gap:8px;flex-wrap:wrap;'});
+  const linkButton = (label, href) => el('a',{class:'btn small',href,style:'text-decoration:none;'}, label);
+  if(navigator.share){
+    buttons.appendChild(el('button',{class:'btn small',onclick:()=>navigator.share({text:message}).catch(()=>{})},'Send invite'));
+  }else{
+    // iPhones want &body= and everything else ?body=.
+    const sep = /iPhone|iPad|iPod/.test(navigator.userAgent) ? '&' : '?';
+    buttons.appendChild(linkButton('Text it', `sms:${sep}body=${encodeURIComponent(message)}`));
+    buttons.appendChild(linkButton('Email it', `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`));
+  }
+  box.appendChild(buttons);
+  box.appendChild(el('div',{class:'small-note',style:'margin-top:8px;'},'Anyone with this code can join and see the group’s rounds.'));
+  if(admin) box.appendChild(confirmAction('code:'+group.id, 'New code', ()=>guarded(()=>groupRef(group.id).update({inviteCode: inviteCodeNew()})), 'Old code stops working. Continue?'));
+  return box;
+}
+
+// What is inside an opened group. players and rounds belong to the current group.
+function groupDetails(st, group){
   const admin = isGroupAdmin(group.id);
-
-  const head = el('div',{class:'card'});
-  head.appendChild(el('h3',{style:'margin:0 0 6px;'}, group.name));
-  if(groups.length>1) head.appendChild(field('Switch group', selectOf(groups.map(g=>[g.id,g.name]), group.id, switchGroup)));
-  head.appendChild(el('div',{class:'row'},[
-    el('div',{},[el('div',{class:'muted'},'Invite code'), el('div',{style:'font-size:22px;font-weight:700;letter-spacing:3px;'}, group.inviteCode)]),
-    admin ? confirmAction('code:'+group.id, 'New code', ()=>guarded(()=>groupRef().update({inviteCode: inviteCodeNew()})), 'Old code stops working. Continue?') : null
-  ]));
-  head.appendChild(el('div',{class:'small-note'},'Friends create an account, then enter this code. Everyone here can see each other’s rounds.'));
-  app.appendChild(head);
-
-  const list = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'},'Players')]);
+  const box = el('div',{style:'margin-top:8px;'});
   players.slice().sort((a,b)=>a.name.localeCompare(b.name)).forEach(p=>{
     const avg = playerAvg(p.id);
     const isMember = !!p.uid;
@@ -83,33 +135,71 @@ function renderGroup(app){
     const actions = [];
     if(!isMember && !p.claimUid) actions.push(el('button',{class:'link-btn',onclick:()=>groupAction(st, ()=>api('requestClaim',{playerId:p.id}), ()=>{ st.message='Asked. Whoever added them has to approve it.'; })},'This is me'));
     if(!isMember && p.claimUid===me.uid) actions.push(el('span',{class:'muted'},'Waiting for approval'));
-    if(!isMember && (p.ownerId===me.uid || isAppAdmin)) actions.push(confirmAction('guest:'+p.id, 'Remove', ()=>guarded(()=>playerRef(p.id).delete()), 'Remove?'));
-    if(isMember && admin && p.uid!==me.uid){
+    if(st.manage && !isMember && (p.ownerId===me.uid || isAppAdmin)) actions.push(confirmAction('guest:'+p.id, 'Remove', ()=>guarded(()=>playerRef(p.id).delete()), 'Remove?'));
+    if(st.manage && isMember && admin && p.uid!==me.uid){
       const isAdm = group.adminIds.includes(p.uid);
       actions.push(el('button',{class:'link-btn',onclick:()=>groupAction(st, ()=>api('setAdmin',{gid:group.id, memberUid:p.uid, admin:!isAdm}))}, isAdm ? 'Remove admin' : 'Make admin'));
       actions.push(confirmAction('member:'+p.uid, 'Remove', ()=>groupAction(st, ()=>api('removeMember',{gid:group.id, memberUid:p.uid})), 'Remove from group?'));
     }
-    list.appendChild(el('div',{class:'player-line',style:'flex-wrap:wrap;gap:6px;'},[
+    box.appendChild(el('div',{class:'player-line',style:'flex-wrap:wrap;gap:6px;'},[
       el('div',{},[el('div',{style:'font-weight:600;'}, p.name), el('div',{class:'muted'}, tags.join(' · ')+' · '+(avg!==null ? 'avg '+avg.toFixed(1) : 'no rounds'))]),
       el('div',{style:'display:flex;gap:12px;align-items:center;flex-wrap:wrap;'}, actions)
     ]));
   });
-  list.appendChild(el('div',{style:'display:flex;gap:8px;margin-top:12px;'},[
+
+  box.appendChild(el('button',{class:'btn',style:'width:100%;margin-top:12px;',onclick:()=>{ st.invite = !st.invite; render(); }}, st.invite ? 'Close invite' : 'Invite someone'));
+  if(st.invite) box.appendChild(inviteBox(st, group, admin));
+
+  box.appendChild(el('div',{style:'display:flex;gap:8px;margin-top:12px;'},[
     boundInput(st,'guest',{placeholder:'Add a guest player',maxlength:'30'}),
-    el('button',{class:'btn',onclick:async()=>{
+    el('button',{class:'btn secondary',onclick:async()=>{
       const name = st.guest.trim();
       if(!name) return;
       st.guest = '';
       await createGuest(uid(), name);
     }},'Add')
   ]));
-  app.appendChild(list);
 
-  app.appendChild(el('button',{class:'btn secondary',style:'width:100%;margin-bottom:14px;',onclick:()=>go('teams')},'Suggest balanced teams'));
-  renderJoinCreate(app);
+  box.appendChild(el('div',{class:'row',style:'margin-top:12px;'},[
+    el('button',{class:'link-btn',onclick:()=>go('teams')},'Suggest balanced teams'),
+    el('button',{class:'link-btn',onclick:()=>{ st.manage = !st.manage; render(); }}, st.manage ? 'Done' : 'Manage')
+  ]));
+  if(st.manage) box.appendChild(el('div',{style:'text-align:center;margin-top:12px;'},
+    confirmAction('leave:'+group.id, 'Leave '+group.name, ()=>groupAction(st, ()=>api('leaveGroup',{gid:group.id}), ()=>{ st.message='You left the group.'; st.open = null; st.manage = false; }), 'Leave this group?')));
+  return box;
+}
 
-  app.appendChild(el('div',{style:'text-align:center;margin:6px 0;'},
-    confirmAction('leave:'+group.id, 'Leave '+group.name, ()=>groupAction(st, ()=>api('leaveGroup',{gid:group.id}), ()=>{ st.message='You left the group.'; }), 'Leave this group?')));
+// Opening a group also makes it the one the rest of the app shows.
+function toggleGroup(st, gid){
+  st.invite = false; st.manage = false; st.error = null; st.message = null; st.guest = '';
+  st.open = st.open===gid ? null : gid;
+  if(st.open && gid!==currentGroupId){
+    currentGroupId = gid; store('golf.group', gid);
+    ['__teamsState','__teamResultsState','__historyExpanded'].forEach(k=>{ delete window[k]; });
+  }
+  render();
+}
+
+function renderGroup(app){
+  const st = groupState();
+  if(st.error) app.appendChild(errorText(st.error));
+  if(st.message) app.appendChild(okText(st.message));
+  renderClaims(app, st);
+
+  app.appendChild(el('h3',{style:'margin:0 0 10px;'},'My groups'));
+  if(!groups.length) app.appendChild(el('div',{class:'card'},[el('div',{class:'empty'},'You are not in a group yet.')]));
+  groups.forEach(g=>{
+    const open = st.open===g.id && g.id===currentGroupId;
+    const card = el('div',{class:'card'});
+    card.appendChild(el('button',{'aria-expanded':String(open),style:'display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;background:none;border:0;padding:0;color:inherit;font-size:16px;font-weight:700;text-align:left;cursor:pointer;',onclick:()=>toggleGroup(st, g.id)},[
+      el('span',{}, g.name), el('span',{class:'muted'}, open ? '▾' : '›')
+    ]));
+    if(open) card.appendChild(groupDetails(st, g));
+    app.appendChild(card);
+  });
+
+  app.appendChild(el('button',{class:'btn',style:'width:100%;margin-bottom:10px;',onclick:()=>goGroups('group-join')},'Join group'));
+  app.appendChild(el('button',{class:'btn secondary',style:'width:100%;',onclick:()=>goGroups('group-create')},'Create new group'));
 }
 
 const MONEY_RULE = 'Use quarter amounts, with the refund no bigger than the buy-in.';
