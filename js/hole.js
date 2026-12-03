@@ -71,7 +71,7 @@ function renderScore(app){
   // Moving on records par for anyone whose score was left untouched.
   const advance = async()=>{
     const fields = {};
-    pids.forEach(pid=>{ const holes = holesFor(pid); if(!holes[h]) Object.assign(fields, fieldsFor(pid, {holes: withAt(holes, h, start)})); });
+    pids.filter(pid=>personal || canScore(round,pid)).forEach(pid=>{ const holes = holesFor(pid); if(!holes[h]) Object.assign(fields, fieldsFor(pid, {holes: withAt(holes, h, start)})); });
     const saved = Object.keys(fields).length ? updateRoundFields(round.id, fields) : null;
     if(h<17) return goHole(h+1);
     await saved;
@@ -177,7 +177,7 @@ function renderScore(app){
       ])
     ]));
 
-    if(!personal){
+    if(!personal && isRoundAdmin(round)){
       const teams = Math.max(0, ...Object.values(round.scores||{}).map(x=>x.team||0));
       below.appendChild(field('Team', selectOf([['','No team'], ...Array.from({length:Math.max(teams+1,2)}, (_,i)=>[i+1,'Team '+(i+1)])], s.team||'',
         v=>save(pid, {team: Number(v) || firebase.firestore.FieldValue.delete()}))));
@@ -249,15 +249,16 @@ function renderScorePicker(app, round){
   const card = el('div',{class:'card'});
   card.appendChild(el('button',{class:'btn',style:'width:100%;',onclick:()=>{ st.open = !st.open; render(); }},'Score hole by hole'));
   if(st.open){
-    card.appendChild(el('div',{class:'small-note',style:'margin:10px 0 4px;'},'Choose yourself, or up to four players to score together.'));
+    card.appendChild(el('div',{class:'small-note',style:'margin:10px 0 4px;'},'Choose yourself, or up to four players whose cards you are keeping.'));
     const ids = round.playerIds||[];
     const list = ids.length ? ids.map(pid=>({id:pid, name:nameOf(round,pid)})) : [];
     const mine = myPidIn(round);
     if(!list.some(p=>p.id===mine)) list.push({id:mine, name:myName()});
-    st.picked.forEach(id=>{ if(!list.some(p=>p.id===id)) st.picked.delete(id); });
+    st.picked.forEach(id=>{ if(!list.some(p=>p.id===id) || !canScore(round,id)) st.picked.delete(id); });
     list.sort((a,b)=>a.name.localeCompare(b.name)).forEach(p=>{
-      card.appendChild(checkRow(p.name, st.picked.has(p.id), v=>{ if(v) st.picked.add(p.id); else st.picked.delete(p.id); render(); },
-        !st.picked.has(p.id) && st.picked.size>=4));
+      const own = p.id!==mine && (round.ownCard||[]).includes(p.id);
+      card.appendChild(checkRow(p.name + (own ? ' · keeping own card' : ''), st.picked.has(p.id), v=>{ if(v) st.picked.add(p.id); else st.picked.delete(p.id); render(); },
+        !canScore(round,p.id) || (!st.picked.has(p.id) && st.picked.size>=4)));
     });
     card.appendChild(el('button',{class:'btn',style:'width:100%;margin-top:8px;',disabled:!st.picked.size,onclick:async()=>{
       const pids = list.filter(p=>st.picked.has(p.id)).map(p=>p.id);
@@ -270,6 +271,7 @@ function renderScorePicker(app, round){
         });
         if(!ok) return;
       }
+      if(!(await takeCards(findRound(round.id)||round, pids))) return;
       st.open = false;
       go('score', pids.length===1 ? {id:round.id, pid:pids[0]} : {id:round.id, pids});
     }},'Start scoring'));

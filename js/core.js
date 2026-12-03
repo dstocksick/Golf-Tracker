@@ -200,7 +200,34 @@ function sharedRounds(){
   const g = currentGroup();
   return g ? visibleRounds.filter(r=>r.type==='personal' && !r.private && !r.deletedAt && r.complete!==false && g.memberIds.includes(r.ownerId)) : [];
 }
-// The money settings of my last team round, to start the next one with.
+// Whose score I may change: everything if I run the round, otherwise my own card
+// and anyone who is not keeping their own.
+function canScore(round, pid){ return isRoundAdmin(round) || pid===me.uid || !(round.ownCard||[]).includes(pid); }
+// Say which cards I am keeping before writing to them.
+function takeCards(round, pids){
+  if(round.type!=='team' || round.complete!==false) return Promise.resolve(true);
+  const fields = {};
+  if(pids.includes(me.uid) && !(round.ownCard||[]).includes(me.uid)) fields.ownCard = firebase.firestore.FieldValue.arrayUnion(me.uid);
+  const others = pids.filter(pid=>pid!==me.uid && !(round.ownCard||[]).includes(pid));
+  if(others.length) fields['keeps.'+me.uid] = firebase.firestore.FieldValue.arrayUnion(...others);
+  return Object.keys(fields).length ? updateRoundFields(round.id, fields) : Promise.resolve(true);
+}
+// Adding someone to a live round: I keep their card until they do.
+function addToRound(round, id, name){
+  return updateRoundFields(round.id, {
+    playerIds: firebase.firestore.FieldValue.arrayUnion(id),
+    roundPlayers: firebase.firestore.FieldValue.arrayUnion({id, name}),
+    ['scores.'+id]: {holes:Array(18).fill(0), gross:0},
+    ['keeps.'+me.uid]: firebase.firestore.FieldValue.arrayUnion(id)
+  });
+}
+// Live rounds at this course on this day that I can see.
+function roundsAt(courseId, date){
+  return visibleRounds.filter(r=>r.type==='team' && r.complete===false && !r.deletedAt && r.date===date && courseIdOf(r)===courseId);
+}
+// New rounds keep my last amounts, with the money games switched off.
+function newMoney(){ return {...lastMoney(), potOn:false, dotsOn:false}; }
+// The money settings of my last team round.
 function lastMoney(){
   const last = visibleRounds.find(r=>r.type==='team' && r.ownerId===me.uid && r.money);
   return {...DEFAULT_MONEY, ...((last && last.money) || {})};

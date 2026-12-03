@@ -95,7 +95,7 @@ function renderEvents(app){
 }
 
 function renderCreateEvent(app){
-  const st = formState('__eventState', ()=>({name:'', start:todayStr(), end:todayStr(), picked:new Set([me.uid]), guests:[], guestName:'', money:lastMoney(), error:null}));
+  const st = formState('__eventState', ()=>({name:'', start:todayStr(), end:todayStr(), picked:new Set([me.uid]), guests:[], guestName:'', money:newMoney(), error:null}));
   const candidates = friends();
 
   const form = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'},'Create an event')]);

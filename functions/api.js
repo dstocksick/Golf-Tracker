@@ -109,6 +109,26 @@ async function joinEventDoc(uid, doc) {
   return {id: doc.id, name: event.name};
 }
 
+// Joining a round in progress that I can already see: a groupmate's, or my event's.
+async function joinRound(uid, {roundId}) {
+  const ref = db().doc(`rounds/${String(roundId || "-")}`);
+  const me = await ensurePlayer(uid);
+  await db().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const round = snap.exists ? snap.data() : null;
+    if (!round || round.type !== "team" || !(round.viewerIds || []).includes(uid)) throw new ApiError("Round not found.", 404);
+    if (round.complete !== false || round.deletedAt) throw new ApiError("That round is no longer in progress.");
+    const update = {ownCard: FieldValue.arrayUnion(uid)};
+    if (!round.playerIds.includes(uid)) {
+      update.playerIds = FieldValue.arrayUnion(uid);
+      update.roundPlayers = FieldValue.arrayUnion({id: uid, name: me.name});
+    }
+    tx.update(ref, update);
+  });
+  await syncRound(ref);
+  return {};
+}
+
 /* ---------- events ---------- */
 async function eventFor(eid) {
   const ref = db().doc(`events/${String(eid || "-")}`);
@@ -391,7 +411,7 @@ async function deleteAccount(uid, body, token) {
 const ACTIONS = {
   createGroup, join, claimDecision, setAdmin, leaveGroup,
   removeMember, removeMeFromRound, deleteAccount,
-  requestClaim, eventAddGuest, removeEventPlayer, leaveEvent, deleteEvent,
+  requestClaim, joinRound, eventAddGuest, removeEventPlayer, leaveEvent, deleteEvent,
 };
 
 async function handleApi(req, res) {

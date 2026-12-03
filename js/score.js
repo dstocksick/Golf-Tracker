@@ -13,7 +13,7 @@ function roundLine(round){
   return el('div',{class:'player-line round-item',onclick:()=>openRound(round)},[
     el('div',{},[
       el('div',{style:'font-weight:600;'}, `${round.date} — ${round.course||'No course'}`),
-      el('div',{class:'muted'}, round.type==='personal' ? 'Personal round' : `Team round · ${event ? event.name+' · ' : ''}${(round.playerIds||[]).length} players`)
+      el('div',{class:'muted'}, round.type==='personal' ? 'Just me' : `${event ? event.name+' · ' : ''}With others · ${(round.playerIds||[]).length} players`)
     ]),
     el('span',{class:'muted'},'›')
   ]);
@@ -47,7 +47,7 @@ function renderStartRound(app){
     type: from || groups.length || allEvents().length ? 'team' : 'personal',
     course:'', courseId:null, tee:'', date:todayStr(),
     eventId: from ? from.id : undefined,
-    private:false, picked:null, pickKey:null, guests:[], guestName:'', money:lastMoney(), error:null
+    private:false, picked:null, pickKey:null, guests:[], guestName:'', money:newMoney(), error:null, joinError:null
   }));
   const team = st.type==='team';
   // Events I belong to.
@@ -57,9 +57,9 @@ function renderStartRound(app){
   const event = options.find(e=>e.id===eventId) || null;
 
   const kind = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'},'Start a round')]);
-  kind.appendChild(el('div',{style:'display:flex;gap:8px;'},[['personal','Personal'],['team','Team']].map(([v,label])=>
+  kind.appendChild(el('div',{style:'display:flex;gap:8px;'},[['personal','Just me'],['team','With others']].map(([v,label])=>
     el('button',{class: st.type===v ? 'btn' : 'btn ghost', style:'flex:1;', onclick:()=>{ st.type = v; render(); }}, label))));
-  kind.appendChild(el('div',{class:'small-note'}, !team ? 'Just you. No teams or money.' : 'Players, teams and money games.'));
+  kind.appendChild(el('div',{class:'small-note'}, !team ? 'Your own score. No teams or money.' : 'Everyone keeps their own card. Teams and money games are optional.'));
   app.appendChild(kind);
 
   const card = el('div',{class:'card'});
@@ -68,6 +68,30 @@ function renderStartRound(app){
   const chips = el('div',{style:'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;'});
   const note = el('div',{class:'small-note',style:'margin-top:8px;'});
   const teeWrap = el('div',{});
+  const joinWrap = el('div',{});
+  const startBtn = el('button',{class:'btn',style:'width:100%;'},'Start round');
+  // Offer rounds already being played here, so a group ends up in one round.
+  const offerJoin = ()=>{
+    joinWrap.innerHTML = '';
+    const typed = st.course.trim();
+    const here = team && typed ? roundsAt(st.courseId || courseKey(typed), st.date) : [];
+    startBtn.textContent = here.length ? 'Start a separate round' : 'Start round';
+    here.forEach(r=>{
+      const mine = (r.playerIds||[]).includes(me.uid) || r.ownerId===me.uid;
+      joinWrap.appendChild(el('div',{class:'team-block',style:'margin-top:10px;'},[
+        el('div',{style:'font-weight:700;'}, r.ownerId===me.uid ? 'You already have a round here' : `${nameOf(r,r.ownerId)} has a round here`),
+        el('div',{class:'muted',style:'margin:2px 0 8px;'}, (r.playerIds||[]).map(pid=>nameOf(r,pid)).join(', ') || 'No players yet'),
+        el('button',{type:'button',class:'btn small',onclick:async()=>{
+          try{
+            if(!mine) await api('joinRound',{roundId:r.id});
+            delete window.__startState;
+            go('live',{id:r.id});
+          }catch(e){ st.joinError = e.message; render(); }
+        }}, mine ? 'Open that round' : 'Join this round')
+      ]));
+    });
+    if(st.joinError) joinWrap.appendChild(errorText(st.joinError));
+  };
   const known = knownCourses().sort((a,b)=> (b.hasCard?1:0)-(a.hasCard?1:0) || a.label.localeCompare(b.label));
   const refresh = ()=>{
     const q = st.course.trim().toLowerCase();
@@ -85,6 +109,7 @@ function renderStartRound(app){
       if(!st.tee) st.tee = lastTeeAt(course.id) || course.playedTee || course.tees[0].name;
       teeWrap.appendChild(field('Tees', selectOf(course.tees.map(t=>[t.name,t.name]), st.tee, v=>{ st.tee = v; })));
     }
+    offerJoin();
   };
   input.addEventListener('input', ()=>{
     st.course = input.value;
@@ -95,6 +120,7 @@ function renderStartRound(app){
   refresh();
   card.appendChild(el('div',{class:'field'},[el('label',{},'Course'), input, chips, note]));
   card.appendChild(teeWrap);
+  card.appendChild(joinWrap);
   const date = el('input',{type:'date'});
   date.value = st.date;
   date.addEventListener('change', ()=>{ st.date = date.value; render(); });
@@ -122,7 +148,7 @@ function renderStartRound(app){
   }
   if(st.error) app.appendChild(errorText(st.error));
 
-  app.appendChild(el('button',{class:'btn',style:'width:100%;',onclick:async()=>{
+  startBtn.addEventListener('click', async()=>{
     const typed = st.course.trim();
     const match = knownCourses().find(c=>c.key===st.courseId) || knownCourses().find(c=>c.name.toLowerCase()===typed.toLowerCase());
     const id = uid();
@@ -142,6 +168,7 @@ function renderStartRound(app){
       const all = [...candidates, ...st.guests.filter(g=>!candidates.some(c=>c.id===g.id))];
       chosen = all.filter(p=>st.picked.has(p.id));
       data = {...base, eventId: event ? event.id : null, money,
+        ownCard: chosen.some(p=>p.id===me.uid) ? [me.uid] : [], keeps:{},
         playerIds: chosen.map(p=>p.id), roundPlayers: chosen.map(p=>({id:p.id, name:p.name})), scores:{},
         noDots: chosen.filter(p=>event && ((event.players||{})[p.id]||{}).noDots).map(p=>p.id)};
     }
@@ -153,7 +180,8 @@ function renderStartRound(app){
     delete window.__startState;
     if(data.type==='personal') go('score',{id, pid:me.uid});
     else go('live',{id});
-  }},'Start round'));
+  });
+  app.appendChild(startBtn);
 }
 
 // The tee used the last time anyone in view played this course.

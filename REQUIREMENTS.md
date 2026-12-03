@@ -152,6 +152,13 @@ This replaces the earlier decision that events belong to one group.
 
 These replace the earlier decisions about group money settings, private-unless-shared personal rounds, events belonging to a group, and group admins deleting or correcting rounds (RL5, RL6).
 
+### Playing with others (agreed 2026-12-02, built on `experiment`)
+- **PW1** Round choices are Just me and With others.
+- **PW2** Starting a round offers to join one already in progress at the same course and date; no approval needed from someone who shares a group.
+- **PW3** Each person keeps their own score. Someone not using their phone is scored by whoever takes on their card.
+- **PW4** The starter can correct any score, sets teams and money games, and completes the round.
+- **PW5** Money games start switched off. Live leaderboard and bets cover everyone in the round.
+
 ### N12 Events
 - **EV1** Users can create an event, such as the Lake Open.
 - **EV2** A round can be designated as part of an event.

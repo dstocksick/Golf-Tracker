@@ -90,6 +90,25 @@ service cloud.firestore {
         return changed().hasOnly(['scores'])
           && request.resource.data.scores.diff(resource.data.scores).affectedKeys().hasOnly([me()]);
       }
+      // Own score, plus the cards I am keeping for people not keeping their own.
+      function onlyMyCards() {
+        return request.resource.data.get('scores', {}).diff(resource.data.get('scores', {})).affectedKeys()
+            .hasOnly([me()].concat(request.resource.data.get('keeps', {}).get(me(), [])))
+          && !request.resource.data.get('scores', {}).diff(resource.data.get('scores', {})).affectedKeys()
+            .hasAny(request.resource.data.get('ownCard', []).removeAll([me()]));
+      }
+      // I may only say that I keep my own card, or which cards I keep.
+      function onlyMyClaims() {
+        return request.resource.data.get('keeps', {}).diff(resource.data.get('keeps', {})).affectedKeys().hasOnly([me()])
+          && request.resource.data.get('ownCard', []).hasAll(resource.data.get('ownCard', []))
+          && request.resource.data.get('ownCard', []).removeAll(resource.data.get('ownCard', [])).hasOnly([me()]);
+      }
+      function liveScoring() {
+        return resource.data.complete == false
+          && changed().hasOnly(['scores', 'keeps', 'ownCard', 'playerIds', 'roundPlayers'])
+          && request.resource.data.playerIds.hasAll(resource.data.playerIds)
+          && onlyMyCards() && onlyMyClaims();
+      }
       function notRemoved() {
         return resource.data.deletedAt == null && request.resource.data.deletedAt == null;
       }
@@ -108,8 +127,8 @@ service cloud.firestore {
                 (resource.data.ownerId == me()
                   && (resource.data.get('locked', false) == false || changed().hasOnly(['deletedAt'])))
                 || (resource.data.get('locked', false) == false && notRemoved() && (
-                  // Live round: anyone in it adds scores.
-                  (resource.data.complete == false && !changed().hasAny(['money', 'deletedAt']))
+                  // Live round: everyone keeps their own card and any they have taken on.
+                  liveScoring()
                   // Finished: a player fixing their own score.
                   || scoresOnlyMine()
                 ))

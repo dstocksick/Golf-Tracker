@@ -746,9 +746,20 @@ function buildLiveRowFields(rows, round){
   return fields;
 }
 
+function alertSkipped(round, rows){
+  setStatus('Skipped ' + rows.map(r=>nameOf(round, r.assignedPlayerId)).join(', ') + ' (keeping own card)');
+}
+
 async function addLiveRows(roundId, rows){
   if(!db) return false;
   const ref = db.collection('rounds').doc(roundId);
+  const round = findRound(roundId);
+  if(round){
+    const allowed = rows.filter(r=>!r.assignedPlayerId || canScore(round, r.assignedPlayerId));
+    if(allowed.length<rows.length) alertSkipped(round, rows.filter(r=>!allowed.includes(r)));
+    rows = allowed;
+    if(!(await takeCards(round, rows.map(r=>r.assignedPlayerId).filter(Boolean)))) return false;
+  }
   try{
     await db.runTransaction(async tx=>{
       const snap = await tx.get(ref);
@@ -803,9 +814,10 @@ function eighteenHoles(holes){
 }
 
 /* ---------- edit one player's holes/team mid-round ---------- */
-function openLivePlayerEditor(ls, round, pid){
+async function openLivePlayerEditor(ls, round, pid){
+  if(!canScore(round, pid) || !(await takeCards(round, [pid]))) return;
   const s = round.scores[pid] || {};
-  ls.editing = { pid, holes: eighteenHoles(s.holes), team: s.team||0, saving:false };
+  ls.editing = { pid, holes: eighteenHoles(s.holes), team: s.team||0, saving:false, setTeam: isRoundAdmin(round) };
   render();
   const card = document.getElementById('live-player-editor');
   if(card) card.scrollIntoView({behavior:'smooth', block:'start'});
@@ -824,7 +836,7 @@ async function saveLivePlayerEdit(roundId, ed){
       tx.update(ref, {
         [key+'.holes']: ed.holes.slice(),
         [key+'.gross']: ed.holes.reduce((a,b)=>a+b,0),
-        [key+'.team']: ed.team || firebase.firestore.FieldValue.delete()
+        ...(ed.setTeam ? {[key+'.team']: ed.team || firebase.firestore.FieldValue.delete()} : {})
       });
     });
     return true;
@@ -848,7 +860,7 @@ function renderLivePlayerEditor(app, ls, round){
     tSel.appendChild(o);
   }
   tSel.onchange = e=>{ ed.team = Number(e.target.value)||0; };
-  card.appendChild(el('div',{class:'field'},[el('label',{},'Team'), tSel]));
+  if(ed.setTeam) card.appendChild(el('div',{class:'field'},[el('label',{},'Team'), tSel]));
 
   card.appendChild(holesEditorGrid(ed.holes));
 
@@ -1403,7 +1415,7 @@ function renderLiveLeaderboard(app){
     iTable.appendChild(el('tr',{},[el('th',{},'Player'), el('th',{},'Team'), el('th',{},'Holes'), el('th',{},'Score so far')]));
     const maxTeam = Math.max(0, ...rows.map(r=>r.team||0));
     rows.forEach(r=>{
-      const tSel = el('select',{class:'team-select',style:'width:auto;min-width:52px;'});
+      const tSel = el('select',{class:'team-select',style:'width:auto;min-width:52px;', disabled: !isRoundAdmin(round)});
       tSel.appendChild(el('option',{value:''},'–'));
       for(let n=1; n<=maxTeam+1; n++){
         const o = el('option',{value:n}, 'T'+n);
@@ -1415,7 +1427,9 @@ function renderLiveLeaderboard(app){
         updateRoundFields(round.id, {['scores.'+r.pid+'.team']: n || firebase.firestore.FieldValue.delete()});
       };
       iTable.appendChild(el('tr',{},[
-        el('td',{}, el('button',{class:'link-btn',style:'font-size:14.5px;text-align:left;',onclick:()=>openLivePlayerEditor(ls, round, r.pid)}, nameOf(round,r.pid))),
+        el('td',{}, canScore(round, r.pid)
+          ? el('button',{class:'link-btn',style:'font-size:14.5px;text-align:left;',onclick:()=>openLivePlayerEditor(ls, round, r.pid)}, nameOf(round,r.pid))
+          : el('span',{style:'font-weight:600;'}, nameOf(round,r.pid))),
         el('td',{}, tSel),
         el('td',{}, r.holesPlayed ? `${r.holesPlayed}/18` : '–'),
         el('td',{style:'font-weight:700;'}, r.holesPlayed ? [String(r.total), r.toPar!==null ? el('span',{class:'muted',style:'font-weight:600;margin-left:6px;'}, toParText(r.toPar)) : null] : '–')
@@ -1423,29 +1437,44 @@ function renderLiveLeaderboard(app){
     });
     indCard.appendChild(iTable);
     indCard.appendChild(el('div',{class:'small-note',style:'margin-top:8px;'}, livePar
-      ? 'Tap a name to edit that player\'s scores or team. Sorted by score to par for the holes each player has in so far.'
-      : 'Tap a name to edit that player\'s scores or team. Scores aren\'t directly comparable until everyone\'s played the same number of holes. Add this course\'s card on the Courses tab to see scores to par.'));
+      ? 'Tap a coloured name to edit that card. Sorted by score to par for the holes each player has in so far.'
+      : 'Tap a coloured name to edit that card. Scores aren\'t directly comparable until everyone\'s played the same number of holes. Add this course\'s card on the Courses tab to see scores to par.'));
   }
   const absent = players.filter(p=>!ids.includes(p.id)).sort((a,b)=>a.name.localeCompare(b.name));
   if(absent.length){
     indCard.appendChild(el('div',{style:'margin-top:10px;'}, selectOf([['','Add a player…'], ...absent.map(p=>[p.id,p.name])], '', pid=>{
       if(!pid) return;
-      updateRoundFields(round.id, {
-        playerIds: firebase.firestore.FieldValue.arrayUnion(pid),
-        roundPlayers: firebase.firestore.FieldValue.arrayUnion({id:pid, name:absent.find(p=>p.id===pid).name}),
-        ['scores.'+pid]: {holes:Array(18).fill(0), gross:0}
-      });
+      addToRound(round, pid, absent.find(p=>p.id===pid).name);
     })));
   }
   renderLiveGuest(indCard, round);
   app.appendChild(indCard);
 
-  app.appendChild(el('button',{class:'btn secondary',style:'width:100%;',onclick:()=>{ editRound(round); }},'Review & complete round'));
+  if(isRoundAdmin(round)){
+    renderRoundMoney(app, round);
+    app.appendChild(el('button',{class:'btn secondary',style:'width:100%;',onclick:()=>{ editRound(round); }},'Review & complete round'));
+  } else app.appendChild(el('div',{class:'small-note',style:'text-align:center;'}, nameOf(round, round.ownerId)+' sets the teams and completes the round.'));
   const canCancel = !Object.keys(round.scores||{}).length && isRoundAdmin(round);
   if(canCancel) app.appendChild(el('div',{style:'text-align:center;margin-top:12px;'},
     confirmAction('cancel:'+round.id, 'Cancel this round', async()=>{ if(await deleteRoundDoc(round.id)) go('home'); }, 'Cancel round?')));
   else if(isRoundAdmin(round)) app.appendChild(el('div',{style:'text-align:center;margin-top:12px;'},
     confirmAction('cancel:'+round.id, 'Remove this round', async()=>{ if(await updateRoundFields(round.id,{deletedAt:new Date().toISOString()})) go('home'); }, 'Remove? It can be restored for 30 days.')));
+}
+
+// Whoever started the round can switch money games on or off until it is completed.
+function renderRoundMoney(app, round){
+  const st = formState('__roundMoneyState', ()=>({}));
+  if(st.id!==round.id){ st.id = round.id; st.money = {...moneyOf(round)}; st.moneyOpen = false; st.error = null; st.message = null; }
+  const d = moneyDetails(st);
+  d.appendChild(el('button',{class:'btn',onclick:async()=>{
+    const money = cleanMoney(st.money);
+    st.message = null; st.error = money ? null : MONEY_RULE;
+    if(money && await updateRoundFields(round.id,{money})) st.message = 'Saved for this round.';
+    render();
+  }},'Save money rules'));
+  if(st.error) d.appendChild(errorText(st.error));
+  if(st.message) d.appendChild(okText(st.message));
+  app.appendChild(d);
 }
 
 // Someone without a sign-in joining a live round.
@@ -1458,12 +1487,7 @@ function renderLiveGuest(card, round){
       if(!name) return;
       st.name = '';
       const id = uid();
-      const ok = await updateRoundFields(round.id, {
-        playerIds: firebase.firestore.FieldValue.arrayUnion(id),
-        roundPlayers: firebase.firestore.FieldValue.arrayUnion({id, name}),
-        ['scores.'+id]: {holes:Array(18).fill(0), gross:0}
-      });
-      if(!ok) return;
+      if(!(await addToRound(round, id, name))) return;
       await createGuest(id, name);
       if(eventById(round.eventId)) await guarded(()=>api('eventAddGuest',{eid:round.eventId, name, id}));
     }},'Add')

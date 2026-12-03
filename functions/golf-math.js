@@ -216,6 +216,13 @@
       scores,
     };
     if (round.noDots) fields.noDots = round.noDots.map(swap);
+    if (round.ownCard) fields.ownCard = round.ownCard.filter((id) => id !== pid);
+    if (round.keeps) {
+      fields.keeps = {};
+      Object.keys(round.keeps).filter((id) => id !== pid).forEach((id) => {
+        fields.keeps[id] = round.keeps[id].filter((x) => x !== pid);
+      });
+    }
     if (round.complete === false) {
       fields.playerIds = fields.playerIds.filter((id) => id !== anonId);
       fields.roundPlayers = roundPlayers.filter((p) => p.id !== anonId);

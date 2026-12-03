@@ -109,10 +109,30 @@
 
   const live = "l-" + stamp;
   await friend.d.doc("rounds/" + live).set({...team, ownerId: friend.id, viewerIds: [friend.id], complete: false, scores: {}, playerIds: [friend.id, host.id]});
-  await allowed("a player scores in a live round", () => host.d.doc("rounds/" + live).update({[`scores.${friend.id}`]: {gross: 40}}));
+  const union = firebase.firestore.FieldValue.arrayUnion;
+  const mate = "m-" + stamp;
+  await friend.d.doc("rounds/" + live).update({playerIds: union(mate), [`scores.${mate}`]: {gross: 0}, ownCard: [friend.id]});
+  await allowed("a player scores their own card", () => host.d.doc("rounds/" + live).update({[`scores.${host.id}`]: {gross: 44}, ownCard: union(host.id)}));
+  await denied("cannot change another card", () => host.d.doc("rounds/" + live).update({[`scores.${mate}.gross`]: 50}));
+  await denied("cannot take on a card someone keeps themself", () => host.d.doc("rounds/" + live).update({[`keeps.${host.id}`]: union(friend.id), [`scores.${friend.id}.gross`]: 99}));
+  await denied("cannot say someone else keeps their own", () => host.d.doc("rounds/" + live).update({ownCard: union(mate)}));
+  await allowed("takes on a card nobody is keeping", () => host.d.doc("rounds/" + live).update({[`keeps.${host.id}`]: union(mate)}));
+  await allowed("and scores it", () => host.d.doc("rounds/" + live).update({[`scores.${mate}.gross`]: 50}));
+  await denied("a player cannot complete the round", () => host.d.doc("rounds/" + live).update({complete: true}));
+  await denied("a player cannot drop someone", () => host.d.doc("rounds/" + live).update({playerIds: [host.id]}));
+  await allowed("whoever started it can fix any card", () => friend.d.doc("rounds/" + live).update({[`scores.${host.id}.gross`]: 40}));
   await denied("a player cannot change money", () => host.d.doc("rounds/" + live).update({"money.buyIn": 50}));
   await denied("a player cannot remove it", () => host.d.doc("rounds/" + live).update({deletedAt: new Date().toISOString()}));
-  await host.d.doc("rounds/" + live).update({complete: true});
+  const open = "o-" + stamp;
+  await friend.d.doc("rounds/" + open).set({...team, ownerId: friend.id, viewerIds: [friend.id], complete: false, scores: {}, playerIds: [friend.id], roundPlayers: [], ownCard: [friend.id], keeps: {}});
+  await allowed("group member joins a round in progress", async () => {
+    await canRead(host, "rounds/" + open);
+    await host.call("joinRound", {roundId: open});
+    const d = (await host.d.doc("rounds/" + open).get({source: "server"})).data();
+    if (!d.playerIds.includes(host.id) || !d.ownCard.includes(host.id)) throw new Error("not added");
+  });
+  await denied("stranger cannot join it", () => stranger.call("joinRound", {roundId: open}));
+  await friend.d.doc("rounds/" + live).update({complete: true});
   await allowed("a player fixes their own finished score", () => canRead(host, "rounds/" + live).then(() => host.d.doc("rounds/" + live).update({[`scores.${host.id}.gross`]: 71})));
   await denied("a player cannot change another score", () => host.d.doc("rounds/" + live).update({[`scores.${friend.id}.gross`]: 60}));
   await allowed("whoever started it removes it", () => friend.d.doc("rounds/" + live).update({deletedAt: new Date().toISOString()}));
@@ -137,7 +157,7 @@
   await host.d.doc("rounds/" + inEvent).set({...team, eventId: eid, complete: false, scores: {}, playerIds: [host.id], roundPlayers: []});
   await allowed("outsider joins by event code", () => stranger.call("join", {code: ecode}));
   await allowed("event member sees its rounds", () => canRead(stranger, "rounds/" + inEvent));
-  await allowed("event member scores in its live round", () => stranger.d.doc("rounds/" + inEvent).update({[`scores.${host.id}`]: {gross: 70}}));
+  await allowed("event member takes on a card in its live round", () => stranger.d.doc("rounds/" + inEvent).update({[`keeps.${stranger.id}`]: union(host.id), [`scores.${host.id}`]: {gross: 70}}));
   await allowed("event member adds a guest", () => stranger.call("eventAddGuest", {eid, name: "Another"}));
   await allowed("owner adds an account player", async () => {
     await host.d.doc("events/" + eid).update({[`players.${friend.id}`]: {name: "Friend", uid: friend.id, noDots: false}});
