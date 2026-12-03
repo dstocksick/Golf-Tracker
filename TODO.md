@@ -3,7 +3,7 @@
 Running list of open questions and actions. Add items as they come up; move finished ones to Done with the date.
 
 ## Questions to decide
-- **Join list:** can people pick a group from a list and ask to join (admin approves, groups opt in), or is it invite code only?
+- **Invites (design agreed 2026-12-03, waiting for the go-ahead):** search for people with accounts, who get a pending invite to accept or decline; otherwise send a link with the code. No list of groups to pick from. Decided 2026-12-03: the link is sent from the phone's own text or email, and Let others find me is on by default. Agreed safeguards: 3-letter minimum, names only, exact email search, dot on the tab, one pending invite per person, cancel. Build the page and link first, then search.
 - **Balanced teams:** it no longer belongs on the Group page. Where should it go?
 - **Add other players (optional):** use this in place of "Who is playing?"
 - **Remember who you are scoring** between rounds?
