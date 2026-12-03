@@ -49,7 +49,7 @@ function renderScore(app){
   if(st.key!==key){ const first = holesFor(pids[0]).findIndex(h=>!h); st.key = key; st.board = false; st.hole = first<0 ? 0 : first; st.rows = null; st.error = null; st.busy = false; }
   const h = st.hole;
   const start = par ? par[h] : 4;
-  const holeInfo = [par ? 'Par '+par[h] : null, tee && tee.yardages[h] ? tee.yardages[h]+' yds' : null, course && course.strokeIndex && course.strokeIndex[h] ? 'Hdcp '+course.strokeIndex[h] : null].filter(Boolean).join(' · ') || 'No card on file';
+  const holeInfo = [par ? 'Par '+par[h] : null, tee && tee.yardages[h] ? tee.yardages[h]+' yds' : null].filter(Boolean).join(' · ') || 'No card on file';
 
   const fieldsFor = (pid, changes)=>{
     const out = {};
