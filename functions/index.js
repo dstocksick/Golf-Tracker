@@ -1,13 +1,22 @@
 const {onRequest} = require("firebase-functions/v2/https");
-const {defineSecret} = require("firebase-functions/params");
+const {defineSecret, defineString} = require("firebase-functions/params");
 const {onDocumentWritten} = require("firebase-functions/v2/firestore");
 
 const {handleApi, verifyUser, useDailyAllowance} = require("./api");
 const {syncRound, syncEvent, syncPlayer} = require("./visibility");
+const {makeHandler: makeReadonly} = require("./readonly");
 
 const geminiApiKey = defineSecret("GEMINI_API_KEY");
 
 exports.api = onRequest({cors: true, timeoutSeconds: 120}, handleApi);
+
+// Read-only data for the owner's cloud Claude sessions (see readonly.js).
+const readonlyApiKey = defineSecret("READONLY_API_KEY");
+const readonlyOwnerUid = defineString("READONLY_OWNER_UID");
+exports.readonly = onRequest({secrets: [readonlyApiKey]}, makeReadonly({
+  key: () => readonlyApiKey.value(),
+  ownerUid: () => readonlyOwnerUid.value(),
+}));
 
 // Keep "who can see this" up to date as the app writes rounds, events and players.
 const follow = (path, sync) => onDocumentWritten(path, async (event) => {

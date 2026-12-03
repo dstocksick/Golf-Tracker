@@ -27,9 +27,12 @@ Built 2026-12-02 and **live on `master` since 2026-12-03**. This section describ
 | `functions/golf-math.js` | Scoring and money rules, shared by the browser and the server |
 | `functions/api.js` | Joining by code, group and event membership, guest claims, remove me from a round, account deletion, photo daily limit |
 | `functions/visibility.js` | Works out who can see each round, event and player (`viewerIds`), run by Firestore triggers in `index.js` and by `api.js` |
+| `functions/readonly.js` | Read-only data for the owner's cloud Claude sessions, which can't sign in (see below) |
 | `firestore.rules` | Access rules |
 
 **Data:** `users/{uid}`, `admins/{uid}`, `courses`, `groups/{gid}` (`name`, `adminIds`, `memberIds`, `inviteCode`), `players/{pid}` (`name`, `scorecardName`, `uid`, `ownerId`, `claimUid`, `viewerIds`; an account holder's pid is their uid, a guest has `uid: null` and belongs to `ownerId`), `events/{eid}` (`name`, `start`, `end`, `ownerId`, `memberUids`, `players: {pid: {name, uid, noDots}}`, `money`, `inviteCode`, `viewerIds`), `rounds` (`type` personal|team, `ownerId`, `eventId`, `private`, `viewerIds`, `ownCard`, `keeps`, `courseId`, `tee`, `money`, `deletedAt`, `complete`, `playerIds`, `roundPlayers`, `scores`, `noDots`, `locked`, `results`). Scores may add `putts[]`, `fairway[]` (`left`|`hit`|`right`; older true/false), `green[]` (`long`|`short`|`left`|`right`|`hit`), `penalty[]`, `dotHoles[]` (`dots` is their sum), `noDots`. `users` may have `firstName`, `lastName`.
+
+**Read-only access for cloud Claude sessions** (`readonly` function, `functions/readonly.js`): `GET https://us-central1-golf-bet-tracker-cba58.cloudfunctions.net/readonly?what=rounds,events,players,courses` (default all) with header `X-Api-Key`. It returns what the owner sees as a player (documents whose `viewerIds` include `READONLY_OWNER_UID`, deleted rounds left out) plus all courses, and never writes. Setup on the PC: secret `READONLY_API_KEY` (`firebase functions:secrets:set READONLY_API_KEY --data-file <file>`, no trailing newline), and `READONLY_OWNER_UID` (the owner's Firebase user id; `firebase deploy` asks for it once and saves it in `functions/.env.golf-bet-tracker-cba58`). The same key is saved as a network secret for host `us-central1-golf-bet-tracker-cba58.cloudfunctions.net` on the user's "Golf-Tracker" cloud environment, so the proxy adds it; it is never in the repo or the chat. To revoke, set a new secret value and redeploy.
 
 **Local test copy** (never touches real data; used on `localhost` and home-network addresses):
 
