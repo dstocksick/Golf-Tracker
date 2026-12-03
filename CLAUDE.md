@@ -1,4 +1,4 @@
-# Working on The 2026 Lake Open (golf tracker)
+# Working on FlagstickIQ (golf tracker)
 
 Read `PROJECT_BRIEF.md` first — it has the architecture, features, game rules, data model, dev workflow and gotchas. Current release: v1.2 (tag `v1.2`).
 

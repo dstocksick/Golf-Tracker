@@ -1,6 +1,6 @@
 {
   "name": "functions",
-  "description": "Cloud Functions for The 2026 Lake Open",
+  "description": "Cloud Functions for FlagstickIQ",
   "engines": {
     "node": "22"
   },

@@ -8,7 +8,7 @@ Part 2 is limits found in that review. Part 3 is new requirements under discussi
 ## Part 1: Existing requirements (v1.2)
 
 ### General (G)
-- **G1** Web app used mainly on phones, hosted on GitHub Pages. Title "The 2026 Lake Open". (The subtitle was removed on `experiment`.)
+- **G1** Web app used mainly on phones, hosted on GitHub Pages. Title "FlagstickIQ" (was "The 2026 Lake Open"). (The subtitle was removed on `experiment`.)
 - **G2** No sign-in. Anyone with the link can view and change everything.
 - **G3** Data is shared and updates on all devices in real time, with a sync status shown.
 - **G4** Light theme only.
@@ -123,7 +123,7 @@ Also agreed: anyone can create an account; joining a group needs its invite code
 | N5 | Import data from Garmin | Researched: user uploads their own Garmin export (official golf API is partner-only) | What does a real export contain? |
 | N6 | Leave a player out of dots | Idea | Per round or a standing setting? |
 | N7 | Protect the scorecard reader and AI features | Idea | Passcode or real accounts? |
-| N8 | New name and home screen icon | Parked | Name to be decided later |
+| N8 | New name and home screen icon | Done on `experiment` | FlagstickIQ; icons in `icons/` |
 | N9 | User sign-in (see A1 to A3) | Discussing | Who can sign up? Who can see and edit what? Can people play without an account? |
 | N10 | Use the app for personal rounds or for team rounds (see U1) | Discussing | How are personal rounds scored? Who sees them? 9 holes? |
 | N11 | User-created groups (see GR1 to GR3) | Discussing | Multiple groups per person? Admin rights? What do members see? Money settings per group? |

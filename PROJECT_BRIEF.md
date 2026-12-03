@@ -1,4 +1,4 @@
-# The 2026 Lake Open — golf group tracker
+# FlagstickIQ — golf group tracker
 
 A single-file web app (`index.html`, no build step) for a golf group's rounds: live scoring from scorecard photos, teams, skins and betting payouts. It started as a Claude Artifact ("Fairway Ledger") and now has its own hosting. This brief plus the repo is everything needed to continue; the original chat history is not required.
 
@@ -52,7 +52,7 @@ Emulator data is saved only on a clean shutdown, so expect to reseed. Password r
 
 **Going live, still to do:** enable Email/Password sign-in and set a password policy; migrate data (`scripts/seed.js` is the model); mark the owner in `admins`; deploy rules and functions (including the three Firestore triggers) at the same time as the site; add a privacy policy; decide on a second sign-in step for the owner.
 
-**Not built:** 9-hole rounds, automatic purge of removed rounds after 30 days (they are only hidden), event ranking other than money, AI insights, Garmin import, new name and icon.
+**Not built:** 9-hole rounds, automatic purge of removed rounds after 30 days (they are only hidden), event ranking other than money, AI insights, Garmin import.
 
 ## Architecture
 
