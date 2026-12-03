@@ -254,7 +254,8 @@ function renderBoardDrawer(app, st, round, par){
     const s = (round.scores||{})[pid] || {};
     const holes = eighteenHoles(s.holes);
     const thru = holes.filter(v=>v>0).length;
-    return {pid, team:s.team, thru, total:sumArr(holes), toPar: par && thru ? holesToPar(holes, par) : null};
+    return {pid, team:s.team, thru, total:sumArr(holes), toPar: par && thru ? holesToPar(holes, par) : null,
+      dots: dotsInPlay(round, pid) ? Number(s.dots)||0 : null};
   }).sort((a,b)=> (!a.thru)-(!b.thru) || (par ? a.toPar-b.toPar : b.thru-a.thru || a.total-b.total) || b.thru-a.thru);
 
   const panel = el('div',{class:'drawer'+(st.slide ? ' slide' : ''),role:'dialog','aria-label':'Leaderboard',onclick:e=>e.stopPropagation()});
@@ -273,12 +274,14 @@ function renderBoardDrawer(app, st, round, par){
     panel.appendChild(t);
   }
 
-  const table = el('table',{class:'results'},[el('tr',{},[el('th',{},'Player'), el('th',{},'Thru'), el('th',{},'Total'), par ? el('th',{},'To par') : null])]);
+  const dots = moneyOf(round).dotsOn;
+  const table = el('table',{class:'results'},[el('tr',{},[el('th',{},'Player'), el('th',{},'Thru'), el('th',{},'Total'), par ? el('th',{},'To par') : null, dots ? el('th',{},'Dots') : null])]);
   rows.forEach(r=>table.appendChild(el('tr',{},[
     el('td',{style:'font-weight:'+(r.pid===myPidIn(round) ? 800 : 600)+';'}, nameOf(round,r.pid) + (r.team ? ' · T'+r.team : '')),
     el('td',{}, r.thru ? String(r.thru) : '–'),
     el('td',{}, r.thru ? String(r.total) : '–'),
-    par ? el('td',{style:'font-weight:700;'}, r.toPar===null ? '–' : toParText(r.toPar)) : null
+    par ? el('td',{style:'font-weight:700;'}, r.toPar===null ? '–' : toParText(r.toPar)) : null,
+    dots ? el('td',{}, r.dots===null ? '–' : String(r.dots)) : null
   ])));
   panel.appendChild(table);
   app.appendChild(el('div',{class:'drawer-back',onclick:close}, panel));
