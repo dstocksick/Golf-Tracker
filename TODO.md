@@ -12,6 +12,7 @@ Running list of open questions and actions. Add items as they come up; move fini
 ## Actions
 - **Groups page, step 1** (built on `experiment` 2026-12-03): try it on the phone. Not on `master` yet.
 - **Groups page, step 2:** search and pending invites, after step 1 is approved.
+- **Refilling the test copy:** `scripts/seed.js` no longer works now that live data is locked. Replace it with one that copies through the read-only access (done by hand 2026-12-03). Also export the test data after changes (`firebase emulators:export .emulator-data --project demo-golf --force`), since an unclean stop loses them.
 - **Phone read access:** save the key as a network secret in the Golf-Tracker cloud environment, delete the local key file, then try a question from the phone.
 - **Check the live app:** sign in, confirm History, Lake Open standings, courses and handicap.
 - **Check the live data:** it showed 2 users and 2 groups on 2026-12-03. Are both expected?
