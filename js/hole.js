@@ -42,6 +42,8 @@ function renderScore(app){
   const scoreFor = pid => (round.scores||{})[pid] || {};
   const holesFor = pid => eighteenHoles(scoreFor(pid).holes);
 
+  // Remember who I am scoring, so the leaderboard can take me straight back.
+  if(round.complete===false) store('golf.scoring.'+round.id, pids.join(','));
   const st = formState('__scoreState', ()=>({}));
   const key = round.id+':'+pids.join(',');
   if(st.key!==key){ const first = holesFor(pids[0]).findIndex(h=>!h); st.key = key; st.hole = first<0 ? 0 : first; st.rows = null; st.error = null; st.busy = false; }
@@ -247,7 +249,19 @@ function renderScorePicker(app, round){
   const st = formState('__scorePickState', ()=>({}));
   if(st.id!==round.id){ const mine = myPidIn(round); st.id = round.id; st.picked = new Set(players.some(p=>p.id===mine) ? [mine] : []); st.open = false; }
   const card = el('div',{class:'card'});
-  card.appendChild(el('button',{class:'btn',style:'width:100%;',onclick:()=>{ st.open = !st.open; render(); }},'Score hole by hole'));
+  const last = (store('golf.scoring.'+round.id)||'').split(',').filter(pid=>(round.playerIds||[]).includes(pid) && canScore(round,pid));
+  if(last.length){
+    const who = last.length===1 && last[0]===myPidIn(round) ? 'my card' : last.map(pid=>nameOf(round,pid)).join(', ');
+    card.appendChild(el('button',{class:'btn',style:'width:100%;margin-bottom:8px;',onclick:async()=>{
+      if(!(await takeCards(round, last))) return;
+      go('score', last.length===1 ? {id:round.id, pid:last[0]} : {id:round.id, pids:last});
+    }}, 'Back to scoring · '+who));
+  }
+  card.appendChild(el('button',{class: last.length ? 'btn ghost' : 'btn',style:'width:100%;',onclick:()=>{
+    st.open = !st.open;
+    if(st.open && last.length) st.picked = new Set(last);
+    render();
+  }}, last.length ? 'Change who I am scoring' : 'Score hole by hole'));
   if(st.open){
     card.appendChild(el('div',{class:'small-note',style:'margin:10px 0 4px;'},'Choose yourself, or up to four players whose cards you are keeping.'));
     const ids = round.playerIds||[];
