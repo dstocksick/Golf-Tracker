@@ -46,7 +46,7 @@ function renderScore(app){
   if(round.complete===false) store('golf.scoring.'+round.id, pids.join(','));
   const st = formState('__scoreState', ()=>({}));
   const key = round.id+':'+pids.join(',');
-  if(st.key!==key){ const first = holesFor(pids[0]).findIndex(h=>!h); st.key = key; st.hole = first<0 ? 0 : first; st.rows = null; st.error = null; st.busy = false; }
+  if(st.key!==key){ const first = holesFor(pids[0]).findIndex(h=>!h); st.key = key; st.board = false; st.hole = first<0 ? 0 : first; st.rows = null; st.error = null; st.busy = false; }
   const h = st.hole;
   const start = par ? par[h] : 4;
   const holeInfo = [par ? 'Par '+par[h] : null, tee && tee.yardages[h] ? tee.yardages[h]+' yds' : null, course && course.strokeIndex && course.strokeIndex[h] ? 'Hdcp '+course.strokeIndex[h] : null].filter(Boolean).join(' · ') || 'No card on file';
@@ -84,9 +84,11 @@ function renderScore(app){
 
   const screen = el('div',{class:'score-screen'+(pids.length===4 ? ' compact' : '')+(solo ? ' solo' : '')});
   const below = el('div',{});
+  const live = !personal && round.complete===false;
   const top = el('div',{class:'score-top'},[
-    el('button',{class:'link-btn',onclick:leave}, personal ? '‹ Close' : '‹ Leaderboard'),
-    el('span',{}, (round.course||'Round') + (round.tee ? ' · '+round.tee : ''))
+    el('button',{class:'link-btn',onclick:leave}, personal || solo && !live ? '‹ Close' : (live ? '‹ Round' : '‹ Summary')),
+    el('span',{style:'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'}, (round.course||'Round') + (round.tee ? ' · '+round.tee : '')),
+    personal ? null : el('button',{class:'board-btn',onclick:()=>{ st.board = true; st.slide = true; render(); }},'Leaderboard')
   ]);
   screen.appendChild(top);
 
@@ -238,10 +240,48 @@ function renderScore(app){
     ])
   ]));
   app.appendChild(screen);
+  if(st.board && !personal) renderBoardDrawer(app, st, round, par);
   if(below.childNodes.length){ below.className = 'score-screen'; below.style.paddingBottom = '20px'; app.appendChild(below); }
   // Keep the current hole in view in the strip.
   const on = strip.querySelector('.on');
   if(on) strip.scrollLeft = on.offsetLeft - strip.clientWidth/2 + on.clientWidth/2;
+}
+
+// A quick look at how everyone is doing, without leaving the scoring screen.
+function renderBoardDrawer(app, st, round, par){
+  const close = ()=>{ st.board = false; render(); };
+  const rows = (round.playerIds||[]).map(pid=>{
+    const s = (round.scores||{})[pid] || {};
+    const holes = eighteenHoles(s.holes);
+    const thru = holes.filter(v=>v>0).length;
+    return {pid, team:s.team, thru, total:sumArr(holes), toPar: par && thru ? holesToPar(holes, par) : null};
+  }).sort((a,b)=> (!a.thru)-(!b.thru) || (par ? a.toPar-b.toPar : b.thru-a.thru || a.total-b.total) || b.thru-a.thru);
+
+  const panel = el('div',{class:'drawer'+(st.slide ? ' slide' : ''),role:'dialog','aria-label':'Leaderboard',onclick:e=>e.stopPropagation()});
+  st.slide = false; // only slide when first opened, not on every score update
+  panel.appendChild(el('div',{class:'row',style:'margin-bottom:8px;'},[
+    el('h3',{style:'margin:0;'},'Leaderboard'),
+    el('button',{class:'link-btn',style:'font-size:16px;padding:8px;',onclick:close},'Close')
+  ]));
+
+  const res = computeTeamResults(round);
+  if(res.status==='ok'){
+    const t = el('table',{class:'results',style:'margin-bottom:14px;'},[el('tr',{},[el('th',{},'Team'), el('th',{},'Score'), el('th',{},'Skins')])]);
+    res.teams.slice().sort((a,b)=>a.total-b.total).forEach(team=>t.appendChild(el('tr',{},[
+      el('td',{style:'font-weight:700;'},'Team '+team.num), el('td',{}, String(team.total)), el('td',{}, String(team.skins.length))
+    ])));
+    panel.appendChild(t);
+  }
+
+  const table = el('table',{class:'results'},[el('tr',{},[el('th',{},'Player'), el('th',{},'Thru'), el('th',{},'Total'), par ? el('th',{},'To par') : null])]);
+  rows.forEach(r=>table.appendChild(el('tr',{},[
+    el('td',{style:'font-weight:'+(r.pid===myPidIn(round) ? 800 : 600)+';'}, nameOf(round,r.pid) + (r.team ? ' · T'+r.team : '')),
+    el('td',{}, r.thru ? String(r.thru) : '–'),
+    el('td',{}, r.thru ? String(r.total) : '–'),
+    par ? el('td',{style:'font-weight:700;'}, r.toPar===null ? '–' : toParText(r.toPar)) : null
+  ])));
+  panel.appendChild(table);
+  app.appendChild(el('div',{class:'drawer-back',onclick:close}, panel));
 }
 
 // Chooses up to four players to score together.

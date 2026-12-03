@@ -38,7 +38,7 @@ Built 2026-12-02 for the user to try and give feedback. The sections after this 
 3. `preview_start` `static-site`, port 5510
 4. Permission tests, in the app page's console (signed out): `scripts/events-test.js`. It is safe on a copy in use (throwaway accounts only).
 
-**Hole-by-hole design** follows the user's Design artifact "Hole Score Entry". Pressing Next or Finish records par for any score left untouched; going back or tapping a hole number does not.
+**Hole-by-hole design** follows the user's Design artifact "Hole Score Entry". In a With others round the scoring screen has a Leaderboard button that slides out names, holes played and scores (plus team score and skins). Pressing Next or Finish records par for any score left untouched; going back or tapping a hole number does not.
 
 **Groups are social only.** Rounds and events never belong to a group. A round is visible to its starter, its players, members of its event, and anyone who shares a group with the starter or a player (past rounds included); a personal round marked private is visible only to its owner. Seeing is not editing: only the starter or app admin removes a round. Events are managed by their creator. Money settings are set per round (prefilled from your last) or per event. A group admin only manages members and the invite code. Guests belong to whoever added them; that person approves a claim, which moves the guest's rounds and events to the claimer.
 
