@@ -9,9 +9,9 @@ A single-file web app (`index.html`, no build step) for a golf group's rounds: l
 
 ## Next version: accounts, groups, events (branch `experiment`, NOT live)
 
-Built 2026-12-02 for the user to try and give feedback. The sections after this one describe **v1.2, which is what is live on `master`**. Requirements are in `REQUIREMENTS.md`.
+Built 2026-12-02 and **live on `master` since 2026-12-03**. This section describes the live app; the sections after it describe the older v1.2 and may be out of date. Requirements are in `REQUIREMENTS.md`.
 
-> **Do not merge to `master` and do not run `firebase deploy` (not even `--only functions`) until going live is agreed.** The new rules would block the v1.2 app, and the new `parseScorecard` requires sign-in, which would break photo import on the live site.
+> **This is live with real data.** Merge to `master` and run `firebase deploy` only when asked, and keep the site, rules and functions in step. The v1.2 data was moved by `scripts/migrate-live.js` (one time only); a backup from before the move is in `backups/` (local, not in the repo).
 
 **Files**
 
@@ -50,7 +50,7 @@ Built 2026-12-02 for the user to try and give feedback. The sections after this 
 
 Emulator data is saved only on a clean shutdown, so expect to reseed. Password reset and email-change messages are not really sent. Photo reading from the test copy calls the live (paid) reader.
 
-**Going live, still to do:** enable Email/Password sign-in and set a password policy; migrate data (`scripts/seed.js` is the model); mark the owner in `admins`; deploy rules and functions (including the three Firestore triggers) at the same time as the site; add a privacy policy; decide on a second sign-in step for the owner.
+**Still to do before any App Store release:** privacy policy; decide on a second sign-in step for the owner; a 1024x1024 icon; trademark and domain check for the name.
 
 **Not built:** 9-hole rounds, automatic purge of removed rounds after 30 days (they are only hidden), event ranking other than money, AI insights, Garmin import.
 
