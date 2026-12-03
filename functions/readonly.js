@@ -1,14 +1,14 @@
 /* Read-only access for the owner's Claude sessions in the cloud, which cannot
-   sign in. A request with the secret key gets what the owner can see in the
-   app as a player (not as app admin): rounds, events and players whose
-   viewerIds include the owner, plus all courses. Nothing here writes. */
+   sign in. A request with the secret key gets everyone's data, as the owner can
+   see it as app admin, private and deleted rounds included. Invite codes are
+   left out because they let someone join. Nothing here writes. */
 const crypto = require("crypto");
 const {initializeApp, getApps} = require("firebase-admin/app");
 const {getFirestore, Timestamp} = require("firebase-admin/firestore");
 
 if (!getApps().length) initializeApp();
 
-const COLLECTIONS = ["rounds", "events", "players", "courses"];
+const COLLECTIONS = ["rounds", "events", "players", "courses", "users", "groups"];
 
 // Compare hashes so the check takes the same time whatever the key is.
 function keyMatches(given, expected) {
@@ -27,14 +27,15 @@ function plain(value) {
   return value;
 }
 
-async function load(db, what, ownerUid) {
-  const col = db.collection(what);
-  const snap = what === "courses" ? await col.get() : await col.where("viewerIds", "array-contains", ownerUid).get();
-  const docs = snap.docs.map((d) => ({id: d.id, ...plain(d.data())}));
-  return what === "rounds" ? docs.filter((r) => !r.deletedAt) : docs;
+async function load(db, what) {
+  const snap = await db.collection(what).get();
+  return snap.docs.map((d) => {
+    const {inviteCode, ...data} = d.data();
+    return {id: d.id, ...plain(data)};
+  });
 }
 
-// GET ?what=rounds|events|players|courses (comma-separated; default all).
+// GET ?what= any of COLLECTIONS (comma-separated; default all).
 // Key in the X-Api-Key header.
 function makeHandler({key, ownerUid, db = () => getFirestore()}) {
   return async (req, res) => {
@@ -59,7 +60,7 @@ function makeHandler({key, ownerUid, db = () => getFirestore()}) {
     }
     try {
       const out = {ownerUid: owner};
-      for (const what of asked) out[what] = await load(db(), what, owner);
+      for (const what of asked) out[what] = await load(db(), what);
       res.set("Cache-Control", "no-store").json(out);
     } catch (e) {
       console.error(e);
