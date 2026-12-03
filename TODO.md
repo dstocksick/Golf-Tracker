@@ -10,7 +10,7 @@ Running list of open questions and actions. Add items as they come up; move fini
 - **Handicaps on the Group page?**
 
 ## Actions
-- **Groups page, step 1** (built on `experiment` 2026-12-03): try it on the phone. Not on `master` yet.
+- **Try on the live site:** the Send invite button on your phone, and joining from the link.
 - **Groups page, step 2:** search and pending invites, after step 1 is approved.
 - **Refilling the test copy:** `scripts/seed.js` no longer works now that live data is locked. Replace it with one that copies through the read-only access (done by hand 2026-12-03). Also export the test data after changes (`firebase emulators:export .emulator-data --project demo-golf --force`), since an unclean stop loses them.
 - **Phone read access:** save the key as a network secret in the Golf-Tracker cloud environment, delete the local key file, then try a question from the phone.
@@ -34,3 +34,4 @@ Running list of open questions and actions. Add items as they come up; move fini
 - Purge deleted rounds after 30 days.
 
 ## Done
+- 2026-12-03: Groups page step 1, Group tab before Events, History shows My rounds first. On `master`.
