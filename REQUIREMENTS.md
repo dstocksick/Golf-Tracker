@@ -165,6 +165,8 @@ These replace the earlier decisions about group money settings, private-unless-s
 ### Automatic dots (2026-12-02)
 - **DT1** One dot for a fairway hit, one for a green hit, one for one putt or no putts, worked out while scoring one player.
 
+- **DT2** Dots are always counted, in Just me and With others rounds. Money applies only when betting on dots is switched on.
+
 ### N12 Events
 - **EV1** Users can create an event, such as the Lake Open.
 - **EV2** A round can be designated as part of an event.

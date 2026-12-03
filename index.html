@@ -1106,7 +1106,7 @@ function renderEditRound(app){
 
     card.appendChild(rowEl);
     if(dotsOn && st.selected.has(p.id)){
-      card.appendChild(checkRow('Not playing dots', !!entry.noDots, v=>{ st.entries[p.id] = {...st.entries[p.id], noDots:v}; }));
+      card.appendChild(checkRow('Not betting on dots', !!entry.noDots, v=>{ st.entries[p.id] = {...st.entries[p.id], noDots:v}; }));
     }
 
     if(st.holeEdit && st.holeEdit.pid===p.id && st.selected.has(p.id)){
@@ -1666,7 +1666,7 @@ function renderHistory(app){
       ]));
       if(isOpen){
         const table = el('table',{class:'results',style:'margin-top:10px;'});
-        table.appendChild(el('tr',{},[el('th',{},'Player'), ...(hasTeams ? [el('th',{},'Team')] : []), el('th',{},'Gross'), ...(personal ? [] : [el('th',{},'Dots')])]));
+        table.appendChild(el('tr',{},[el('th',{},'Player'), ...(hasTeams ? [el('th',{},'Team')] : []), el('th',{},'Gross'), el('th',{},'Dots')]));
         const grossOf = pid => scoreOf(r,pid).gross || 999;
         (r.playerIds||[]).slice().sort((a,b)=>grossOf(a)-grossOf(b)).forEach(pid=>{
           const s = (r.scores||{})[pid] || {};
@@ -1674,7 +1674,7 @@ function renderHistory(app){
           const nameCell = Array.isArray(s.holes)
             ? el('button',{class:'link-btn',style:'font-size:inherit;text-align:left;',onclick:(e)=>{ e.stopPropagation(); go('player-round',{id:r.id, pid}); }}, nameOf(r,pid))
             : nameOf(r,pid);
-          table.appendChild(el('tr',{},[el('td',{},nameCell), ...(hasTeams ? [teamCell] : []), el('td',{}, s.former ? '–' : String(scoreOf(r,pid).gross)), ...(personal ? [] : [el('td',{}, s.former ? '–' : String(s.dots||0))])]));
+          table.appendChild(el('tr',{},[el('td',{},nameCell), ...(hasTeams ? [teamCell] : []), el('td',{}, s.former ? '–' : String(scoreOf(r,pid).gross)), el('td',{}, s.former ? '–' : String(s.dots||0))]));
         });
         card.appendChild(table);
         if(resultText) card.appendChild(el('div',{style:'margin-top:8px;font-weight:600;font-size:14px;'}, resultText));

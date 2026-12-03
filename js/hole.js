@@ -26,9 +26,6 @@ function scoreName(strokes, par){
   const d = strokes - par;
   return SCORE_NAMES[String(d)] || (d>0 ? '+'+d : String(d));
 }
-function dotsInPlay(round, pid){
-  return round.type==='team' && moneyOf(round).dotsOn && !(round.noDots||[]).includes(pid) && !((round.scores||{})[pid]||{}).noDots;
-}
 
 // One dot each for a fairway hit, a green hit and one putt or none.
 function holeDots(fairway, green, putts){
@@ -151,12 +148,11 @@ function renderScore(app){
       signButton(pid, 1, 64, 40)
     ]));
 
-    if(dotsInPlay(round, pid)){
-      screen.appendChild(el('div',{class:'score-card row',style:'padding:8px 16px;'},[
-        el('span',{class:'score-label'},'DOTS · AUTO'),
-        dotRow(pid, 44, true)
-      ]));
-    }
+    // Dots are always counted; whether they are bet on is a money setting.
+    screen.appendChild(el('div',{class:'score-card row',style:'padding:8px 16px;'},[
+      el('span',{class:'score-label'},'DOTS · AUTO'),
+      dotRow(pid, 44, true)
+    ]));
 
     const fairway = holeList(s, 'fairway'), green = holeList(s, 'green'), putts = holeList(s, 'putts'), penalty = holeList(s, 'penalty');
     const symbolButton = (key, list, value, label)=>{
@@ -229,9 +225,9 @@ function renderScore(app){
         el('div',{class:'row'},[
           el('div',{style:'min-width:0;'},[
             el('div',{style:`font-size:${size.name}px;font-weight:700;line-height:1.15;`}, nameOf(round,pid)),
-            el('div',{style:'font-size:13px;font-weight:600;opacity:.7;'}, totals(pid).text + (dotsInPlay(round,pid) && dotTotal ? ` · ${dotTotal} dots` : ''))
+            el('div',{style:'font-size:13px;font-weight:600;opacity:.7;'}, totals(pid).text + (dotTotal ? ` · ${dotTotal} dots` : ''))
           ]),
-          dotsInPlay(round,pid) ? dotRow(pid, size.dot) : null
+          dotRow(pid, size.dot)
         ]),
         el('div',{class:'row'},[
           signButton(pid, -1, size.btn, size.sign),
@@ -273,8 +269,7 @@ function renderBoardDrawer(app, st, round, par){
     const s = (round.scores||{})[pid] || {};
     const holes = eighteenHoles(s.holes);
     const thru = holes.filter(v=>v>0).length;
-    return {pid, team:s.team, thru, total:sumArr(holes), toPar: par && thru ? holesToPar(holes, par) : null,
-      dots: dotsInPlay(round, pid) ? Number(s.dots)||0 : null};
+    return {pid, team:s.team, thru, total:sumArr(holes), toPar: par && thru ? holesToPar(holes, par) : null, dots: Number(s.dots)||0};
   }).sort((a,b)=> (!a.thru)-(!b.thru) || (par ? a.toPar-b.toPar : b.thru-a.thru || a.total-b.total) || b.thru-a.thru);
 
   const panel = el('div',{class:'drawer'+(st.slide ? ' slide' : ''),role:'dialog','aria-label':'Leaderboard',onclick:e=>e.stopPropagation()});
@@ -293,14 +288,13 @@ function renderBoardDrawer(app, st, round, par){
     panel.appendChild(t);
   }
 
-  const dots = moneyOf(round).dotsOn;
-  const table = el('table',{class:'results'},[el('tr',{},[el('th',{},'Player'), el('th',{},'Thru'), el('th',{},'Total'), par ? el('th',{},'To par') : null, dots ? el('th',{},'Dots') : null])]);
+  const table = el('table',{class:'results'},[el('tr',{},[el('th',{},'Player'), el('th',{},'Thru'), el('th',{},'Total'), par ? el('th',{},'To par') : null, el('th',{},'Dots')])]);
   rows.forEach(r=>table.appendChild(el('tr',{},[
     el('td',{style:'font-weight:'+(r.pid===myPidIn(round) ? 800 : 600)+';'}, nameOf(round,r.pid) + (r.team ? ' · T'+r.team : '')),
     el('td',{}, r.thru ? String(r.thru) : '–'),
     el('td',{}, r.thru ? String(r.total) : '–'),
     par ? el('td',{style:'font-weight:700;'}, r.toPar===null ? '–' : toParText(r.toPar)) : null,
-    dots ? el('td',{}, r.dots===null ? '–' : String(r.dots)) : null
+    el('td',{}, r.thru || r.dots ? String(r.dots) : '–')
   ])));
   panel.appendChild(table);
   app.appendChild(el('div',{class:'drawer-back',onclick:close}, panel));

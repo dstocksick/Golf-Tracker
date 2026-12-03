@@ -133,7 +133,7 @@ function moneyDetails(st, disabled){
     d.appendChild(checkRow('Greenies', m.greeniesOn, v=>{ m.greeniesOn = v; render(); }, disabled));
     if(m.greeniesOn) d.appendChild(num('Greenie value, times number of players ($)','greenie'));
   }
-  d.appendChild(checkRow('Dots', m.dotsOn, v=>{ m.dotsOn = v; render(); }, disabled));
+  d.appendChild(checkRow('Bet on dots', m.dotsOn, v=>{ m.dotsOn = v; render(); }, disabled));
   if(m.dotsOn) d.appendChild(num('Value per dot ($)','dot'));
   return d;
 }
