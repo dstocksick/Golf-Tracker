@@ -30,9 +30,9 @@ function dotsInPlay(round, pid){
   return round.type==='team' && moneyOf(round).dotsOn && !(round.noDots||[]).includes(pid) && !((round.scores||{})[pid]||{}).noDots;
 }
 
-// One dot each for a fairway hit, a green hit and a one-putt.
+// One dot each for a fairway hit, a green hit and one putt or none.
 function holeDots(fairway, green, putts){
-  return (fairway==='hit' || fairway===true ? 1 : 0) + (green==='hit' ? 1 : 0) + (putts===1 ? 1 : 0);
+  return (fairway==='hit' || fairway===true ? 1 : 0) + (green==='hit' ? 1 : 0) + (putts===0 || putts===1 ? 1 : 0);
 }
 
 function renderScore(app){

@@ -163,7 +163,7 @@ These replace the earlier decisions about group money settings, private-unless-s
 - **HC1** The profile shows the handicap and how many rounds are used to calculate it.
 
 ### Automatic dots (2026-12-02)
-- **DT1** One dot for a fairway hit, one for a green hit, one for a one-putt, worked out while scoring one player.
+- **DT1** One dot for a fairway hit, one for a green hit, one for one putt or no putts, worked out while scoring one player.
 
 ### N12 Events
 - **EV1** Users can create an event, such as the Lake Open.
