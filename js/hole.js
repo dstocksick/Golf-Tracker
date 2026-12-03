@@ -30,6 +30,11 @@ function dotsInPlay(round, pid){
   return round.type==='team' && moneyOf(round).dotsOn && !(round.noDots||[]).includes(pid) && !((round.scores||{})[pid]||{}).noDots;
 }
 
+// One dot each for a fairway hit, a green hit and a one-putt.
+function holeDots(fairway, green, putts){
+  return (fairway==='hit' || fairway===true ? 1 : 0) + (green==='hit' ? 1 : 0) + (putts===1 ? 1 : 0);
+}
+
 function renderScore(app){
   const round = findRound(route.params.id);
   if(!round){ app.appendChild(el('div',{class:'card'},'Loading round…')); return; }
@@ -58,7 +63,15 @@ function renderScore(app){
     if(changes.dotHoles) out[`scores.${pid}.dots`] = sumArr(changes.dotHoles);
     return out;
   };
-  const save = (pid, changes)=> updateRoundFields(round.id, fieldsFor(pid, changes));
+  const save = (pid, changes)=>{
+    // Recording a fairway, green or putts works out that hole's dots.
+    if(changes.fairway || changes.green || changes.putts){
+      const next = {...scoreFor(pid), ...changes};
+      const fairway = !par || par[h]>3 ? holeList(next,'fairway')[h] : null;
+      changes = {...changes, dotHoles: withAt(holeList(next,'dotHoles').map(v=>v||0), h, holeDots(fairway, holeList(next,'green')[h], holeList(next,'putts')[h]))};
+    }
+    return updateRoundFields(round.id, fieldsFor(pid, changes));
+  };
   const strokes = (pid, delta)=>{
     const holes = holesFor(pid);
     const next = holes[h] ? holes[h]+delta : start+delta;
@@ -92,12 +105,12 @@ function renderScore(app){
   ]);
   screen.appendChild(top);
 
-  const dotRow = (pid, size)=>{
+  const dotRow = (pid, size, auto)=>{
     const list = holeList(scoreFor(pid), 'dotHoles').map(v=>v||0);
     const count = list[h];
     return el('div',{style:'display:flex;gap:'+(solo ? 28 : 10)+'px;',role:'group','aria-label':nameOf(round,pid)+' dots'},
       [0,1,2].map(k=> el('button',{class:'dot-btn'+(k<count ? ' on' : ''), style:`width:${size}px;height:${size}px;`,
-        'aria-label':`${nameOf(round,pid)} dot ${k+1}${k<count ? ', on' : ', off'}`,
+        'aria-label':`${nameOf(round,pid)} dot ${k+1}${k<count ? ', on' : ', off'}`, disabled: !!auto,
         onclick:()=>save(pid, {dotHoles: withAt(list, h, count===k+1 ? k : k+1)})})));
   };
   const totals = pid=>{
@@ -134,8 +147,8 @@ function renderScore(app){
 
     if(dotsInPlay(round, pid)){
       screen.appendChild(el('div',{class:'score-card row',style:'padding:8px 16px;'},[
-        el('span',{class:'score-label'},'DOTS'),
-        dotRow(pid, 44)
+        el('span',{class:'score-label'},'DOTS · AUTO'),
+        dotRow(pid, 44, true)
       ]));
     }
 
