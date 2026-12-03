@@ -52,9 +52,8 @@ function renderStartRound(app){
   const team = st.type==='team';
   // Events I belong to.
   const options = allEvents().filter(e=>(e.memberUids||[]).includes(me.uid));
-  const auto = eventOn(st.date);
-  const eventId = st.eventId===undefined ? (auto ? auto.id : '') : st.eventId;
-  const event = options.find(e=>e.id===eventId) || null;
+  // No event unless picked, or the round was started from the event's page.
+  const event = options.find(e=>e.id===st.eventId) || null;
 
   const kind = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'},'Start a round')]);
   kind.appendChild(el('div',{style:'display:flex;gap:8px;'},[['personal','Just me'],['team','With others']].map(([v,label])=>

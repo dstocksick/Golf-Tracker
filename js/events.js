@@ -1,5 +1,4 @@
 /* ---------- events: players, rounds and combined standings ---------- */
-function eventOn(date){ return allEvents().find(e=>e.start && e.end && date>=e.start && date<=e.end) || null; }
 function eventRoundList(eid){
   return allRounds().filter(r=>r.eventId===eid && !r.deletedAt).sort((a,b)=>a.date.localeCompare(b.date));
 }
