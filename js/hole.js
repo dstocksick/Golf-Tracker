@@ -86,7 +86,13 @@ function renderScore(app){
   // Moving on records par for anyone whose score was left untouched.
   const advance = async()=>{
     const fields = {};
-    pids.filter(pid=>personal || canScore(round,pid)).forEach(pid=>{ const holes = holesFor(pid); if(!holes[h]) Object.assign(fields, fieldsFor(pid, {holes: withAt(holes, h, start)})); });
+    pids.filter(pid=>personal || canScore(round,pid)).forEach(pid=>{
+      const holes = holesFor(pid);
+      if(!holes[h]) Object.assign(fields, fieldsFor(pid, {holes: withAt(holes, h, start)}));
+      // Only the one-player screen records putts.
+      const putts = holeList(scoreFor(pid), 'putts');
+      if(solo && putts[h]===null) Object.assign(fields, fieldsFor(pid, {putts: withAt(putts, h, 2)}));
+    });
     const saved = Object.keys(fields).length ? updateRoundFields(round.id, fields) : null;
     if(h<17) return goHole(h+1);
     await saved;
@@ -178,9 +184,9 @@ function renderScore(app){
     screen.appendChild(el('div',{class:'score-card',style:'display:flex;justify-content:space-between;align-items:stretch;padding:10px 8px;'},[
       el('div',{style:'display:flex;flex-direction:column;gap:10px;'},[
         column('FAIRWAY', {left:'Left', hit:'Hit', right:'Right'}[shown[h]] || (fairway[h]===false ? 'Missed' : ''), fairwayBody),
-        stepper('PUTTS', putts[h]===null ? '–' : String(putts[h]),
+        stepper('PUTTS', putts[h]===null ? el('span',{style:'color:#C9C4B2;'},'2') : String(putts[h]),
           ()=>save(pid, {putts: withAt(putts, h, Math.max(0, (putts[h]===null ? 2 : putts[h])-1))}),
-          ()=>save(pid, {putts: withAt(putts, h, putts[h]===null ? 2 : putts[h]+1)})),
+          ()=>save(pid, {putts: withAt(putts, h, putts[h]===null ? 3 : putts[h]+1)})),
         stepper('PENALTIES', String(penalty[h]||0),
           ()=>save(pid, {penalty: withAt(penalty, h, Math.max(0, (penalty[h]||0)-1))}),
           ()=>save(pid, {penalty: withAt(penalty, h, (penalty[h]||0)+1)}))
