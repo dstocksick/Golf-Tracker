@@ -26,3 +26,8 @@ Noted while the user tries it out. **All items below were built on `experiment` 
 - Starting a round in an event ticks the event's players; "not in dots" is set once per event and applies to new rounds.
 - The score design's "Next" records par when a score was not touched; "back" does not.
 - Putts, fairway, green and penalties are on the one-player screen only.
+
+## Built on 2026-12-02 after discussion
+
+8. **Groups are social only.** No choosing a group when playing a round. Groups are for friends who want to play together or see each other's rounds, including round details for anyone in my group.
+9. **Later (not built):** notify a user when someone in their group completes a round.

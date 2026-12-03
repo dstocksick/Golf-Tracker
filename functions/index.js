@@ -1,11 +1,22 @@
 const {onRequest} = require("firebase-functions/v2/https");
 const {defineSecret} = require("firebase-functions/params");
+const {onDocumentWritten} = require("firebase-functions/v2/firestore");
 
 const {handleApi, verifyUser, useDailyAllowance} = require("./api");
+const {syncRound, syncEvent, syncPlayer} = require("./visibility");
 
 const geminiApiKey = defineSecret("GEMINI_API_KEY");
 
 exports.api = onRequest({cors: true, timeoutSeconds: 120}, handleApi);
+
+// Keep "who can see this" up to date as the app writes rounds, events and players.
+const follow = (path, sync) => onDocumentWritten(path, async (event) => {
+  const after = event.data && event.data.after;
+  if (after && after.exists) await sync(after.ref);
+});
+exports.roundViewers = follow("rounds/{id}", syncRound);
+exports.eventViewers = follow("events/{id}", syncEvent);
+exports.playerViewers = follow("players/{id}", syncPlayer);
 
 const GEMINI_MODEL = "gemini-3.6-flash";
 

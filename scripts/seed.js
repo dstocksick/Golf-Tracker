@@ -14,6 +14,7 @@ const {initializeApp} = fromFunctions("firebase-admin/app");
 const {getAuth} = fromFunctions("firebase-admin/auth");
 const {getFirestore} = fromFunctions("firebase-admin/firestore");
 const {DEFAULT_MONEY} = require("../functions/golf-math");
+const {syncRound, syncEvent, syncPlayer} = require("../functions/visibility");
 
 const PROJECT = "demo-golf";
 const LIVE = "https://firestore.googleapis.com/v1/projects/golf-bet-tracker-cba58/databases/(default)/documents";
@@ -75,21 +76,21 @@ async function main() {
   }
   const owner = accounts.find((a) => a.appAdmin);
 
-  const group = db.doc("groups/lake");
-  const playerOf = {};
-  accounts.forEach((a) => {
-    playerOf[a.uid] = a.player ? a.player.id : db.collection("_").doc().id;
-  });
-  await group.set({
+  // Anyone with an account is one player, with the user id as the player id.
+  const newId = (pid) => (accounts.find((a) => a.player && a.player.id === pid) || {}).uid || pid;
+  const swap = (value) => accounts.filter((a) => a.player).reduce(
+      (text, a) => text.split(JSON.stringify(a.player.id)).join(JSON.stringify(a.uid)), JSON.stringify(value));
+  const renamed = (value) => JSON.parse(swap(value));
+
+  await db.doc("groups/lake").set({
     name: config.groupName, createdBy: owner.uid, adminIds: [owner.uid],
-    memberIds: accounts.map((a) => a.uid), playerOf, money: DEFAULT_MONEY, inviteCode: config.inviteCode,
+    memberIds: accounts.map((a) => a.uid), inviteCode: config.inviteCode,
   });
-  for (const p of players) {
-    const account = accounts.find((a) => a.player && a.player.id === p.id);
-    await group.collection("players").doc(p.id).set({name: p.name, scorecardName: "", uid: account ? account.uid : null, claimUid: null});
+  for (const a of accounts) {
+    await db.doc(`players/${a.uid}`).set({name: a.player ? a.player.name : a.displayName, scorecardName: "", uid: a.uid, ownerId: a.uid, claimUid: null, viewerIds: [a.uid]});
   }
-  for (const a of accounts.filter((x) => !x.player)) {
-    await group.collection("players").doc(playerOf[a.uid]).set({name: a.displayName, scorecardName: "", uid: a.uid, claimUid: null});
+  for (const p of players.filter((p) => newId(p.id) === p.id)) {
+    await db.doc(`players/${p.id}`).set({name: p.name, scorecardName: "", uid: null, ownerId: owner.uid, claimUid: null, viewerIds: [owner.uid]});
   }
 
   const event = config.event;
@@ -98,12 +99,12 @@ async function main() {
   rounds.filter((r) => r.date >= event.start && r.date <= event.end).forEach((r) => r.playerIds.forEach((pid) => {
     const p = players.find((x) => x.id === pid);
     if (!p) return;
-    const account = accounts.find((a) => a.player && a.player.id === pid);
-    eventPlayers[pid] = {name: p.name, scorecardName: "", uid: account ? account.uid : null, claimUid: null, noDots: noDotsIds.includes(pid)};
+    const id = newId(pid);
+    eventPlayers[id] = {name: p.name, scorecardName: "", uid: id === pid ? null : id, noDots: noDotsIds.includes(pid)};
   }));
   await db.doc("events/seed-event").set({
-    name: event.name, start: event.start, end: event.end, ownerId: owner.uid, groupId: "lake",
-    memberUids: [owner.uid], playerOf: {}, players: eventPlayers, money: DEFAULT_MONEY, inviteCode: "EVENT2",
+    name: event.name, start: event.start, end: event.end, ownerId: owner.uid,
+    memberUids: [owner.uid], viewerIds: [owner.uid], players: eventPlayers, money: DEFAULT_MONEY, inviteCode: "EVENT2",
   });
 
   for (const c of courses) {
@@ -118,14 +119,14 @@ async function main() {
     const {id, ...data} = r;
     const base = {
       ...data, ownerId: owner.uid, courseId: courseKey(data.course), tee: "",
-      complete: data.complete !== false, deletedAt: null, sharedGroupId: null,
+      complete: data.complete !== false, deletedAt: null, viewerIds: [owner.uid],
     };
     // A one-player round belonging to the owner becomes their personal round.
     const solo = data.playerIds.length === 1 && owner.player && data.playerIds[0] === owner.player.id;
     if (solo) {
       personal++;
       await db.doc(`rounds/${id}`).set({
-        ...base, type: "personal", groupId: null, eventId: null,
+        ...base, type: "personal", eventId: null, private: false,
         playerIds: [owner.uid], roundPlayers: [{id: owner.uid, name: owner.displayName}],
         scores: {[owner.uid]: data.scores[owner.player.id]},
       });
@@ -139,9 +140,12 @@ async function main() {
         scores[pid] = {...scores[pid], noDots: true};
       });
     }
-    await db.doc(`rounds/${id}`).set({
-      ...base, type: "team", groupId: "lake", eventId: inEvent ? "seed-event" : null, money: DEFAULT_MONEY, scores,
-    });
+    await db.doc(`rounds/${id}`).set(renamed({
+      ...base, type: "team", eventId: inEvent ? "seed-event" : null, money: DEFAULT_MONEY, scores,
+    }));
+  }
+  for (const [name, sync] of [["players", syncPlayer], ["events", syncEvent], ["rounds", syncRound]]) {
+    for (const doc of (await db.collection(name).get()).docs) await sync(doc.ref);
   }
   console.log(`Seeded ${accounts.length} accounts, ${players.length} players, ${team} team rounds, ${personal} personal rounds, ${courses.length} courses.`);
 }

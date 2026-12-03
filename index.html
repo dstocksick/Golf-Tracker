@@ -378,10 +378,9 @@ function suggestTeams(playerIds, numTeams){
 }
 
 
-// Current name if the player is still in a group; otherwise the name saved on the round.
+// The player's current name if I can see them; otherwise the name saved on the round.
 function nameOf(round, pid){
-  const data = round && round.groupId && groupData[round.groupId];
-  const current = data && data.players.find(p=>p.id===pid);
+  const current = playerDoc(pid);
   if(current) return current.name;
   const event = round && eventById(round.eventId);
   if(event && event.players && event.players[pid]) return event.players[pid].name;
@@ -969,7 +968,7 @@ function defaultHoleRange(st){
 function renderEditRound(app){
   const st = window.__newRoundState;
   const target = st && findRound(st.editingId);
-  const events = target ? allEvents().filter(e=> e.id===target.eventId || (target.groupId ? e.groupId===target.groupId : !(e.groupId && groupOf(e.groupId)))) : [];
+  const events = target ? allEvents().filter(e=> e.id===target.eventId || (e.memberUids||[]).includes(me.uid)) : [];
   if(!target){ app.appendChild(el('div',{class:'card'},[el('div',{class:'empty'},'Pick a round to edit from History.'), el('button',{class:'btn',onclick:()=>go('history')},'History')])); return; }
   const isCompletingLive = target.complete===false;
   if(!st.holeRange) st.holeRange = defaultHoleRange(st);
@@ -1034,7 +1033,7 @@ function renderEditRound(app){
   card.appendChild(header);
 
   const dotsOn = moneyOf(target).dotsOn;
-  // Group players, plus anyone saved on the round who has since left the group.
+  // Friends, plus anyone saved on the round.
   const listed = players.map(p=>({id:p.id, name:p.name}));
   (target.roundPlayers||[]).forEach(p=>{ if(!listed.some(x=>x.id===p.id)) listed.push(p); });
   listed.sort((a,b)=>a.name.localeCompare(b.name)).forEach(p=>{
@@ -1442,7 +1441,7 @@ function renderLiveLeaderboard(app){
   app.appendChild(indCard);
 
   app.appendChild(el('button',{class:'btn secondary',style:'width:100%;',onclick:()=>{ editRound(round); }},'Review & complete round'));
-  const canCancel = !Object.keys(round.scores||{}).length && (round.ownerId===me.uid || isRoundAdmin(round));
+  const canCancel = !Object.keys(round.scores||{}).length && isRoundAdmin(round);
   if(canCancel) app.appendChild(el('div',{style:'text-align:center;margin-top:12px;'},
     confirmAction('cancel:'+round.id, 'Cancel this round', async()=>{ if(await deleteRoundDoc(round.id)) go('home'); }, 'Cancel round?')));
   else if(isRoundAdmin(round)) app.appendChild(el('div',{style:'text-align:center;margin-top:12px;'},
@@ -1465,7 +1464,7 @@ function renderLiveGuest(card, round){
         ['scores.'+id]: {holes:Array(18).fill(0), gross:0}
       });
       if(!ok) return;
-      if(round.groupId && groupOf(round.groupId)) await guarded(()=>groupRef(round.groupId).collection('players').doc(id).set({name, scorecardName:'', uid:null, claimUid:null}));
+      await createGuest(id, name);
       if(eventById(round.eventId)) await guarded(()=>api('eventAddGuest',{eid:round.eventId, name, id}));
     }},'Add')
   ]));
@@ -1572,9 +1571,9 @@ function renderHistory(app){
     el('button',{class: tab===v ? 'btn small' : 'btn ghost small', style:'flex:1;', onclick:()=>{ st.tab = v; render(); }}, label))));
 
   if(tab==='mine'){
-    // My personal rounds, plus team rounds that are not part of the chosen group.
-    const team = allRounds().filter(r=>r.type==='team' && !r.deletedAt && r.complete!==false && !(group && r.groupId===group.id)
-      && (r.ownerId===me.uid || (r.playerIds||[]).includes(myPidIn(r))));
+    // My personal rounds, plus team rounds I started or played in.
+    const team = allRounds().filter(r=>r.type==='team' && !r.deletedAt && r.complete!==false
+      && (r.ownerId===me.uid || (r.playerIds||[]).includes(me.uid)));
     const mine = [...personalRounds.filter(r=>r.complete!==false), ...team].sort(byDateDesc);
     const card = el('div',{class:'card'});
     if(!mine.length) card.appendChild(el('div',{class:'empty'},'No rounds yet.'));
@@ -1582,7 +1581,7 @@ function renderHistory(app){
       if(r.type==='team'){ card.appendChild(roundLine(r)); return; }
       card.appendChild(el('div',{class:'player-line round-item',onclick:()=>openRound(r)},[
         el('div',{},[el('div',{style:'font-weight:600;'}, `${r.date} — ${r.course||'No course'}`),
-          el('div',{class:'muted'}, `Personal · score ${scoreOf(r,r.ownerId).gross}${r.sharedGroupId ? ' · shared' : ' · private'}`)]),
+          el('div',{class:'muted'}, `Personal · score ${scoreOf(r,r.ownerId).gross}${r.private ? ' · private' : ''}`)]),
         el('span',{class:'muted'},'›')
       ]));
     });
@@ -1591,7 +1590,7 @@ function renderHistory(app){
     return;
   }
 
-  const shared = sharedRounds().filter(r=>r.ownerId!==me.uid || true);
+  const shared = sharedRounds();
   const rlist = [...finishedRounds(), ...shared].sort(byDateDesc);
   if(!rlist.length){
     app.appendChild(el('div',{class:'card'},el('div',{class:'empty'},'No completed rounds yet — start one from Home.')));
@@ -1667,10 +1666,10 @@ function renderHistory(app){
   });
 }
 
-// Removed team rounds that belong to no group.
+// Removed team rounds I started.
 function renderRemovedOwnRounds(app){
   const cutoff = new Date(Date.now() - 30*86400000).toISOString();
-  const removed = allRounds().filter(r=>r.type==='team' && !r.groupId && r.deletedAt && r.deletedAt>cutoff && isRoundAdmin(r));
+  const removed = allRounds().filter(r=>r.type==='team' && r.deletedAt && r.deletedAt>cutoff && isRoundAdmin(r));
   if(!removed.length) return;
   const card = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'},'Removed rounds'), el('div',{class:'small-note'},'Can be restored for 30 days.')]);
   removed.forEach(r=>card.appendChild(el('div',{class:'player-line'},[
@@ -1691,14 +1690,8 @@ function renderStats(app){
 }
 
 function renderGroupStats(app){
-  // Group rounds, plus personal rounds that members chose to share (filed under their group player).
-  const g = currentGroup();
-  const shared = sharedRounds().map(r=>{
-    const pid = g.playerOf && g.playerOf[r.ownerId];
-    if(!pid) return null;
-    return {...r, groupId:g.id, playerIds:[pid], roundPlayers:[{id:pid, name:r.roundPlayers[0].name}], scores:{[pid]: r.scores[r.ownerId]}};
-  }).filter(Boolean);
-  const chronological = [...finishedRounds(), ...shared].sort((a,b)=> (a.date||'').localeCompare(b.date||''));
+  // The group's team rounds and its members' personal rounds that are not private.
+  const chronological = [...finishedRounds(), ...sharedRounds()].sort((a,b)=> (a.date||'').localeCompare(b.date||''));
   if(!chronological.length){
     app.appendChild(el('div',{class:'card'},el('div',{class:'empty'},'No completed rounds yet.')));
     return;
@@ -1866,9 +1859,8 @@ function renderPlayerRound(app){
   const canEdit = !round.locked && (mine || (round.type==='team' && (round.ownerId===me.uid || isRoundAdmin(round))));
   if(canEdit) app.appendChild(el('button',{class:'btn secondary',style:'width:100%;margin-bottom:12px;',onclick:()=>go('score',{id:round.id, pid})},'Edit hole by hole'));
   if(round.type==='personal' && mine){
-    const group = currentGroup();
-    if(group) app.appendChild(el('div',{class:'card'},[checkRow('Share this round with '+((groupOf(round.sharedGroupId)||group).name), !!round.sharedGroupId,
-      v=>updateRoundFields(round.id,{sharedGroupId: v ? group.id : null}))]));
+    if(groups.length) app.appendChild(el('div',{class:'card'},[checkRow('Keep this round private', !!round.private,
+      v=>updateRoundFields(round.id,{private: v}))]));
     app.appendChild(el('div',{style:'text-align:center;'}, confirmAction('round:'+round.id, 'Delete this round', async()=>{ if(await deleteRoundDoc(round.id)) go('history'); }, 'Delete permanently?')));
   }
   if(round.type==='team' && mine){

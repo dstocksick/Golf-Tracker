@@ -20,30 +20,33 @@ Built 2026-12-02 for the user to try and give feedback. The sections after this 
 | `index.html` | Markup, CSS, and the views carried over from v1.2 (live round, completion, results, history, courses, routing) |
 | `js/core.js` | Environment, sign-in state, Firestore listeners, writes |
 | `js/account.js` | Sign in/up/reset, profile, download data, delete account |
-| `js/group.js` | Join/create group, members, claims, money rules, removed rounds |
+| `js/group.js` | Join/create group, members and guests, claims, money rules form |
 | `js/events.js` | Events (players, guests, invite codes), standings, settle up, player picker |
 | `js/score.js` | Home, Start Round, photo reading for one card, My stats |
 | `js/hole.js` | Hole-by-hole screens (one player, or two to four) and the player chooser |
 | `functions/golf-math.js` | Scoring and money rules, shared by the browser and the server |
-| `functions/api.js` | Joining by code, group and event membership, claims, remove me from a round, account deletion, photo daily limit |
+| `functions/api.js` | Joining by code, group and event membership, guest claims, remove me from a round, account deletion, photo daily limit |
+| `functions/visibility.js` | Works out who can see each round, event and player (`viewerIds`), run by Firestore triggers in `index.js` and by `api.js` |
 | `firestore.rules` | Access rules |
 
-**Data:** `users/{uid}`, `admins/{uid}` (app admin, set by hand), `groups/{gid}` (`adminIds`, `memberIds`, `playerOf: {uid: pid}`, `money`, `inviteCode`) with a `players` subcollection, `events/{eid}` (top level: `ownerId`, `groupId` or null, `memberUids`, `playerOf`, `players: {pid: {name, uid, noDots, claimUid}}`, `money`, `inviteCode`), shared `courses` (`city`, `state`, `createdBy`), and `rounds` with `type` (`personal`|`team`), `ownerId`, `groupId`, `sharedGroupId`, `eventId`, `courseId`, `tee`, `money` (copied at creation), `deletedAt`, plus the v1.2 `playerIds`/`roundPlayers`/`scores`. A team round may have `groupId: null`, and `noDots: [pid]` while live. Scores may add `putts[]`, `fairway[]` (`left`|`hit`|`right`; older true/false), `green[]` (`long`|`short`|`left`|`right`|`hit`), `penalty[]`, `dotHoles[]` (`dots` is their sum), `noDots`. `users` may have `firstName`, `lastName`. Personal rounds use the owner's uid as the player id. After a player erases data a round has `locked: true` and saved `results`.
+**Data:** `users/{uid}`, `admins/{uid}`, `courses`, `groups/{gid}` (`name`, `adminIds`, `memberIds`, `inviteCode`), `players/{pid}` (`name`, `scorecardName`, `uid`, `ownerId`, `claimUid`, `viewerIds`; an account holder's pid is their uid, a guest has `uid: null` and belongs to `ownerId`), `events/{eid}` (`name`, `start`, `end`, `ownerId`, `memberUids`, `players: {pid: {name, uid, noDots}}`, `money`, `inviteCode`, `viewerIds`), `rounds` (`type` personal|team, `ownerId`, `eventId`, `private`, `viewerIds`, `courseId`, `tee`, `money`, `deletedAt`, `complete`, `playerIds`, `roundPlayers`, `scores`, `noDots`, `locked`, `results`). Scores may add `putts[]`, `fairway[]` (`left`|`hit`|`right`; older true/false), `green[]` (`long`|`short`|`left`|`right`|`hit`), `penalty[]`, `dotHoles[]` (`dots` is their sum), `noDots`. `users` may have `firstName`, `lastName`.
 
 **Local test copy** (never touches real data; used on `localhost` and home-network addresses):
 
 1. `preview_start` `emulators` (needs Temurin JDK 21; ports 9099, 8080, 5001)
 2. `node scripts/seed.js` (`--reset` to start over) copies the live history, read only, into the emulator. Accounts and test password are in `scripts/seed-accounts.json` (gitignored; see the example file).
 3. `preview_start` `static-site`, port 5510
-4. Permission tests, in the app page's console (signed out): `scripts/events-test.js` is safe on a copy in use (throwaway accounts only). `scripts/rules-test.js` needs a fresh seed and a reseed afterwards; it has not been run since events moved.
+4. Permission tests, in the app page's console (signed out): `scripts/events-test.js`. It is safe on a copy in use (throwaway accounts only).
 
 **Hole-by-hole design** follows the user's Design artifact "Hole Score Entry". Pressing Next or Finish records par for any score left untouched; going back or tapping a hole number does not.
 
-**Players and access:** an event or team round needs no group. Group members reach a group's events; anyone else joins with the event code (one code box serves groups and events). Guests can be added on events, Start Round and the live round. A guest in an event can be claimed (approved by its creator or a group admin), which moves the guest's rounds in that event to the claimer. A guest in a one-off round with no group or event cannot be claimed.
+**Groups are social only.** Rounds and events never belong to a group. A round is visible to its starter, its players, members of its event, and anyone who shares a group with the starter or a player (past rounds included); a personal round marked private is visible only to its owner. Seeing is not editing: a live round is scored by its starter, players and event members; only the starter or app admin removes it. Events are managed by their creator. Money settings are set per round (prefilled from your last) or per event. A group admin only manages members and the invite code. Guests belong to whoever added them; that person approves a claim, which moves the guest's rounds and events to the claimer.
+
+**Later:** notify a user when someone in their group completes a round (on iPhone this needs the app added to the home screen, plus a server function).
 
 Emulator data is saved only on a clean shutdown, so expect to reseed. Password reset and email-change messages are not really sent. Photo reading from the test copy calls the live (paid) reader.
 
-**Going live, still to do:** enable Email/Password sign-in and set a password policy; migrate data (`scripts/seed.js` is the model); mark the owner in `admins`; deploy rules and functions at the same time as the site; add a privacy policy; decide on a second sign-in step for the owner.
+**Going live, still to do:** enable Email/Password sign-in and set a password policy; migrate data (`scripts/seed.js` is the model); mark the owner in `admins`; deploy rules and functions (including the three Firestore triggers) at the same time as the site; add a privacy policy; decide on a second sign-in step for the owner.
 
 **Not built:** 9-hole rounds, automatic purge of removed rounds after 30 days (they are only hidden), event ranking other than money, AI insights, Garmin import, new name and icon.
 

@@ -142,6 +142,16 @@ Also agreed: anyone can create an account; joining a group needs its invite code
 
 This replaces the earlier decision that events belong to one group.
 
+### Groups are social only (agreed 2026-12-02, built on `experiment`)
+- **GS1** No group is chosen when playing a round or creating an event.
+- **GS2** Anyone who shares a group with a round's starter or a player can see the round and its details, including rounds from before they joined.
+- **GS3** Personal rounds are visible to groups unless marked private.
+- **GS4** Money settings are set per round, prefilled from the last one; events keep their own.
+- **GS5** Only whoever started a round, or the app admin, can delete it.
+- **GS6** Later: notify a user when someone in their group completes a round.
+
+These replace the earlier decisions about group money settings, private-unless-shared personal rounds, events belonging to a group, and group admins deleting or correcting rounds (RL5, RL6).
+
 ### N12 Events
 - **EV1** Users can create an event, such as the Lake Open.
 - **EV2** A round can be designated as part of an event.

@@ -24,20 +24,17 @@ let db = null, auth = null;
 let me = null;           // signed-in Firebase user
 let profile = null;      // {displayName, scorecardName}
 let isAppAdmin = false;
-let groups = [];
+let groups = [];         // groups I belong to: they only connect people
 let currentGroupId = null;
-let groupData = {};      // gid -> {players, events, rounds, shared}
-let personalRounds = [];
-let ownRounds = [];      // every round this person started
-let memberEvents = [];   // events this person belongs to directly
-let eventRounds = {};    // eid -> rounds filed in that event
-let eventListeners = {};
+let visiblePlayers = []; // every player I can see: me, my groupmates and their guests
+let visibleRounds = [];  // every round I can see, newest first
+let visibleEvents = [];  // every event I can see
+let personalRounds = []; // my own personal rounds
 let courses = [];        // {id, name, city, state, par, strokeIndex, tees, createdBy}
-let players = [];        // current group's players
-let rounds = [];         // current group's team rounds (not removed), newest first
+let players = [];        // the chosen group's people (on round screens, anyone who could be in it)
+let rounds = [];         // team rounds the chosen group's people were in, newest first
 let route = { view: 'home', params: {} };
 let listeners = [];
-let groupListeners = {};
 let renderTimer = null;
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-'+Date.now()+'-'+Math.random().toString(36).slice(2));
@@ -68,11 +65,9 @@ function init(){
 
 function stopListening(){
   listeners.forEach(off=>off());
-  Object.values(groupListeners).forEach(offs=>offs.forEach(off=>off()));
-  Object.values(eventListeners).forEach(off=>off());
-  listeners = []; groupListeners = {}; eventListeners = {};
-  ownRounds = []; memberEvents = []; eventRounds = {};
-  profile = null; isAppAdmin = false; groups = []; groupData = {}; personalRounds = []; courses = [];
+  listeners = [];
+  profile = null; isAppAdmin = false; groups = []; courses = [];
+  visiblePlayers = []; visibleRounds = []; visibleEvents = []; personalRounds = [];
   players = []; rounds = []; currentGroupId = null;
   route = { view:'home', params:{} };
   Object.keys(window).filter(k=>k.startsWith('__')).forEach(k=>{ delete window[k]; });
@@ -86,146 +81,130 @@ function scheduleRender(){
 const docsOf = snap => (snap.docs||[]).filter(d=>d.exists).map(d=>({id:d.id, ...d.data()}));
 const byDateDesc = (a,b)=> (b.date||'').localeCompare(a.date||'');
 
-function listen(query, apply, options){
-  return query.onSnapshot(options||{}, snap=>{ apply(snap); setStatus('Synced'); scheduleRender(); },
+function listen(query, apply){
+  return query.onSnapshot(snap=>{ apply(snap); setStatus('Synced'); scheduleRender(); },
     err=>{ console.warn(err); setStatus('Sync error — reload to retry'); });
 }
-// Events also report whether the server has them yet: their rounds cannot be asked for before that.
-const eventDocs = snap => (snap.docs||[]).filter(d=>d.exists).map(d=>({id:d.id, ...d.data(), pending:d.metadata.hasPendingWrites}));
-const WITH_PENDING = {includeMetadataChanges:true};
 
 function startListening(){
   const id = me.uid;
-  listeners.push(listen(db.collection('users').doc(id), s=>{ profile = s.exists ? s.data() : null; }));
+  const mine = col => db.collection(col).where('viewerIds','array-contains',id);
+  listeners.push(listen(db.collection('users').doc(id), s=>{ profile = s.exists ? s.data() : null; if(profile) ensureMyPlayer(); }));
   listeners.push(listen(db.collection('admins').doc(id), s=>{ isAppAdmin = s.exists; }));
   listeners.push(listen(db.collection('courses'), s=>{ courses = docsOf(s); }));
-  listeners.push(listen(db.collection('rounds').where('ownerId','==',id), s=>{
-    ownRounds = docsOf(s).sort(byDateDesc);
-    personalRounds = ownRounds.filter(r=>r.type==='personal');
+  listeners.push(listen(mine('players'), s=>{ visiblePlayers = docsOf(s); }));
+  listeners.push(listen(mine('events'), s=>{ visibleEvents = docsOf(s); }));
+  listeners.push(listen(mine('rounds'), s=>{
+    visibleRounds = docsOf(s).sort(byDateDesc);
+    personalRounds = visibleRounds.filter(r=>r.type==='personal' && r.ownerId===id);
   }));
-  listeners.push(listen(db.collection('events').where('memberUids','array-contains',id), s=>{ memberEvents = eventDocs(s); watchEvents(); }, WITH_PENDING));
   listeners.push(listen(db.collection('groups').where('memberIds','array-contains',id), s=>{
     groups = docsOf(s).sort((a,b)=>a.name.localeCompare(b.name));
     const ids = new Set(groups.map(g=>g.id));
-    Object.keys(groupListeners).forEach(gid=>{
-      if(!ids.has(gid)){ groupListeners[gid].forEach(off=>off()); delete groupListeners[gid]; delete groupData[gid]; }
-    });
-    watchEvents();
-    groups.forEach(g=>{ if(!groupListeners[g.id]) watchGroup(g.id); });
     const saved = currentGroupId || store('golf.group');
     currentGroupId = ids.has(saved) ? saved : (groups[0] ? groups[0].id : null);
   }));
 }
 
-function watchGroup(gid){
-  const data = groupData[gid] = { players:[], events:[], rounds:[], shared:[] };
-  const ref = db.collection('groups').doc(gid);
-  groupListeners[gid] = [
-    listen(ref.collection('players'), s=>{ data.players = docsOf(s); }),
-    listen(db.collection('events').where('groupId','==',gid), s=>{ data.events = eventDocs(s); watchEvents(); }, WITH_PENDING),
-    listen(db.collection('rounds').where('groupId','==',gid), s=>{ data.rounds = docsOf(s).sort(byDateDesc); }),
-    listen(db.collection('rounds').where('sharedGroupId','==',gid), s=>{ data.shared = docsOf(s).sort(byDateDesc); })
-  ];
+// My own player, the one friends pick when they start a round.
+async function ensureMyPlayer(){
+  if(window.__myPlayerChecked) return;
+  window.__myPlayerChecked = true;
+  const ref = db.collection('players').doc(me.uid);
+  try{
+    const snap = await ref.get({source:'server'});
+    if(!snap.exists) await ref.set({name:myName(), scorecardName:profile.scorecardName||'', uid:me.uid, ownerId:me.uid, claimUid:null, viewerIds:[me.uid]});
+  }catch(e){ console.warn(e); window.__myPlayerChecked = false; }
+}
+function createGuest(id, name){
+  return guarded(()=>db.collection('players').doc(id).set({name, scorecardName:'', uid:null, ownerId:me.uid, claimUid:null, viewerIds:[me.uid]}));
+}
+function playerDoc(id){ return visiblePlayers.find(p=>p.id===id) || null; }
+// Everyone I could play with, always including me.
+function friends(){
+  const list = visiblePlayers.slice();
+  if(!list.some(p=>p.id===me.uid)) list.push({id:me.uid, name:myName(), scorecardName:(profile && profile.scorecardName)||'', uid:me.uid, ownerId:me.uid});
+  return list;
+}
+// The people in a group: its members and the guests they added.
+function peopleOfGroup(g){
+  if(!g) return friends().filter(p=>p.id===me.uid || (!p.uid && p.ownerId===me.uid));
+  return friends().filter(p=>g.memberIds.includes(p.uid || p.ownerId));
+}
+function involves(round, g){
+  const ids = new Set(g.memberIds);
+  return ids.has(round.ownerId) || (round.playerIds||[]).some(pid=>ids.has(pid));
 }
 
-// Every event this person can see: their own and their groups', newest first.
-function allEvents(){
-  const seen = new Map();
-  Object.values(groupData).forEach(d=>d.events.forEach(e=>seen.set(e.id, e)));
-  memberEvents.forEach(e=>seen.set(e.id, e));
-  return [...seen.values()].sort((a,b)=>(b.start||'').localeCompare(a.start||''));
-}
-function eventById(id){ return id ? allEvents().find(e=>e.id===id) || null : null; }
-
-// Keep one rounds listener per visible event.
-function watchEvents(){
-  if(!me) return;
-  const ids = new Set(allEvents().map(e=>e.id));
-  Object.keys(eventListeners).forEach(eid=>{
-    if(!ids.has(eid)){ eventListeners[eid](); delete eventListeners[eid]; delete eventRounds[eid]; }
-  });
-  ids.forEach(eid=>{
-    if(eventListeners[eid] || eventById(eid).pending) return;
-    eventListeners[eid] = listen(db.collection('rounds').where('eventId','==',eid), s=>{ eventRounds[eid] = docsOf(s); });
-  });
-}
+function allEvents(){ return visibleEvents.slice().sort((a,b)=>(b.start||'').localeCompare(a.start||'')); }
+function eventById(id){ return id ? visibleEvents.find(e=>e.id===id) || null : null; }
 
 function playersOfEvent(event){
   return Object.entries((event && event.players) || {}).map(([id,p])=>({id, ...p}));
 }
-// Everyone who could be in a round: its group, its event, and anyone already saved on it.
-function playerPool(gid, event, round){
+// Everyone who could be in a round: my friends, its event, and anyone already saved on it.
+function playerPool(event, round){
   const seen = new Map();
   const add = p=>{ if(p.id && !seen.has(p.id)) seen.set(p.id, p); };
-  ((gid && groupData[gid] && groupData[gid].players) || []).forEach(add);
+  friends().forEach(add);
   playersOfEvent(event).forEach(add);
   ((round && round.roundPlayers) || []).forEach(add);
   return [...seen.values()];
 }
 const ROUND_VIEWS = ['live','score','edit-round','player-round','round-summary','team-results'];
 
-// Called at the top of every render. Round screens see that round's players;
-// everything else sees the chosen group.
+// Called at the top of every render. Round screens see everyone who could be in
+// that round; everything else sees the chosen group.
 function refreshDerived(){
-  const data = currentGroupId && groupData[currentGroupId];
-  players = data ? data.players : [];
-  rounds = data ? data.rounds.filter(r=>!r.deletedAt) : [];
+  if(!me){ players = []; rounds = []; return; }
+  const group = currentGroup();
+  players = peopleOfGroup(group);
+  rounds = visibleRounds.filter(r=>r.type==='team' && !r.deletedAt &&
+    (group ? involves(r, group) : (r.ownerId===me.uid || (r.playerIds||[]).includes(me.uid))));
   if(ROUND_VIEWS.includes(route.view)){
     const id = route.view==='edit-round' ? window.__newRoundState && window.__newRoundState.editingId : route.params.id;
     const round = id ? findRound(id) : null;
-    if(round) players = playerPool(round.groupId, eventById(round.eventId), round);
+    if(round) players = playerPool(eventById(round.eventId), round);
   }
 }
 
-// This person's player id within a round.
-function myPidIn(round){
-  const g = round.groupId ? groupOf(round.groupId) : null;
-  if(g && g.playerOf && g.playerOf[me.uid]) return g.playerOf[me.uid];
-  const e = eventById(round.eventId);
-  return (e && e.playerOf && e.playerOf[me.uid]) || me.uid;
-}
-function isEventManager(event){
-  return !!event && (isAppAdmin || event.ownerId===me.uid || !!(event.groupId && isGroupAdmin(event.groupId)));
-}
-// Who can remove or fully edit a team round.
-function isRoundAdmin(round){
-  if(isAppAdmin) return true;
-  if(round.groupId) return isGroupAdmin(round.groupId);
-  const e = eventById(round.eventId);
-  return round.ownerId===me.uid || !!(e && e.ownerId===me.uid);
+// An account holder's player id is their user id.
+function myPidIn(){ return me.uid; }
+function isEventManager(event){ return !!event && (isAppAdmin || event.ownerId===me.uid); }
+// Who can remove or fully edit a round: whoever started it, or the app admin.
+function isRoundAdmin(round){ return isAppAdmin || round.ownerId===me.uid; }
+// Someone I can score for: I started it, I am in it, or I am in its event.
+function inRound(round){
+  const event = eventById(round.eventId);
+  return round.ownerId===me.uid || (round.playerIds||[]).includes(me.uid) || !!(event && (event.memberUids||[]).includes(me.uid));
 }
 
 function currentGroup(){ return groups.find(g=>g.id===currentGroupId) || null; }
 function groupOf(gid){ return groups.find(g=>g.id===gid) || null; }
 function isGroupAdmin(gid){ const g = groupOf(gid || currentGroupId); return isAppAdmin || !!(g && g.adminIds.includes(me.uid)); }
-function myPlayerId(gid){ const g = groupOf(gid || currentGroupId); return g && g.playerOf ? g.playerOf[me.uid] : null; }
 function switchGroup(gid){
   currentGroupId = gid;
   store('golf.group', gid);
-  ['__teamsState','__teamResultsState','__historyExpanded','__newRoundState','__startState','__eventState'].forEach(k=>{ delete window[k]; });
+  ['__teamsState','__teamResultsState','__historyExpanded'].forEach(k=>{ delete window[k]; });
   go(['home','group','history','stats','events','courses','profile'].includes(route.view) ? route.view : 'home');
 }
 function myName(){ return (profile && profile.displayName) || (me && me.displayName) || 'Me'; }
 
-function allRounds(){
-  const seen = new Map();
-  ownRounds.forEach(r=>seen.set(r.id, r));
-  Object.values(eventRounds).forEach(list=>list.forEach(r=>seen.set(r.id, r)));
-  Object.values(groupData).forEach(d=>{ d.rounds.forEach(r=>seen.set(r.id, r)); d.shared.forEach(r=>seen.set(r.id, r)); });
-  return [...seen.values()];
-}
-function findRound(id){ return allRounds().find(r=>r.id===id) || null; }
-// Live rounds this person can open: their own and those of their groups and events.
-function liveRounds(){
-  const mine = new Set(groups.map(g=>g.id));
-  return allRounds().filter(r=>r.complete===false && !r.deletedAt &&
-    (r.ownerId===me.uid || (r.type==='team' && (mine.has(r.groupId) || !!eventById(r.eventId))))).sort(byDateDesc);
-}
-function myTeamRounds(){
-  return allRounds().filter(r=>r.type==='team' && !r.deletedAt && (r.playerIds||[]).includes(myPidIn(r)));
-}
+function allRounds(){ return visibleRounds; }
+function findRound(id){ return visibleRounds.find(r=>r.id===id) || null; }
+function liveRounds(){ return visibleRounds.filter(r=>r.complete===false && !r.deletedAt && inRound(r)); }
+function myTeamRounds(){ return visibleRounds.filter(r=>r.type==='team' && !r.deletedAt && (r.playerIds||[]).includes(me.uid)); }
 function finishedRounds(){ return rounds.filter(r=>r.complete!==false); }
-function sharedRounds(){ const d = currentGroupId && groupData[currentGroupId]; return d ? d.shared.filter(r=>r.complete!==false) : []; }
+// Personal rounds of the chosen group's members (private ones are not visible to others).
+function sharedRounds(){
+  const g = currentGroup();
+  return g ? visibleRounds.filter(r=>r.type==='personal' && !r.private && !r.deletedAt && r.complete!==false && g.memberIds.includes(r.ownerId)) : [];
+}
+// The money settings of my last team round, to start the next one with.
+function lastMoney(){
+  const last = visibleRounds.find(r=>r.type==='team' && r.ownerId===me.uid && r.money);
+  return {...DEFAULT_MONEY, ...((last && last.money) || {})};
+}
 
 function teamResultsOf(round){ return round.locked && round.results ? round.results.team : computeTeamResults(round); }
 function betsOf(round, res){
@@ -241,6 +220,7 @@ async function guarded(work, message){
 }
 const roundRef = id => db.collection('rounds').doc(id);
 const groupRef = gid => db.collection('groups').doc(gid || currentGroupId);
+const playerRef = id => db.collection('players').doc(id);
 function createRound(id, data){ return guarded(()=>roundRef(id).set(data)); }
 // Field-level updates so two people adding scores cannot clobber each other.
 function updateRoundFields(id, fields){ return guarded(()=>roundRef(id).update(fields)); }

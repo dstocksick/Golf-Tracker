@@ -84,11 +84,8 @@ function myInitials(){
 async function saveProfileNames(name, scorecardName, firstName, lastName){
   await db.collection('users').doc(me.uid).set({displayName:name, scorecardName, firstName, lastName}, {merge:true});
   await me.updateProfile({displayName:name});
-  // Keep the name current in every group.
-  for(const g of groups){
-    const pid = g.playerOf && g.playerOf[me.uid];
-    if(pid) await groupRef(g.id).collection('players').doc(pid).update({name, scorecardName});
-  }
+  // The name friends see.
+  if(playerDoc(me.uid)) await playerRef(me.uid).update({name, scorecardName});
 }
 
 function downloadMyData(){
@@ -98,8 +95,8 @@ function downloadMyData(){
     groups: groups.map(g=>g.name),
     events: allEvents().filter(e=>(e.memberUids||[]).includes(me.uid)).map(e=>e.name),
     rounds: allRounds().map(r=>{
-      const pid = r.type==='personal' ? (r.ownerId===me.uid ? me.uid : null) : myPidIn(r);
-      return pid && (r.playerIds||[]).includes(pid) ? {date:r.date, course:r.course, type:r.type, scores:(r.scores||{})[pid]||null} : null;
+      const pid = me.uid;
+      return (r.playerIds||[]).includes(pid) ? {date:r.date, course:r.course, type:r.type, scores:(r.scores||{})[pid]||null} : null;
     }).filter(Boolean)
   };
   const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)], {type:'application/json'}));

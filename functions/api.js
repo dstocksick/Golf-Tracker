@@ -1,9 +1,10 @@
-/* Actions that must not be left to the browser: group membership, invite codes,
-   removing a player from past rounds and deleting an account. */
+/* Actions that must not be left to the browser: group and event membership,
+   guest claims, removing a player from past rounds and deleting an account. */
 const {initializeApp, getApps} = require("firebase-admin/app");
 const {getAuth} = require("firebase-admin/auth");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
-const {DEFAULT_MONEY, anonymizeRound} = require("./golf-math");
+const {anonymizeRound} = require("./golf-math");
+const {syncRound, syncEvent, syncPlayer, syncPeople} = require("./visibility");
 
 if (!getApps().length) initializeApp();
 const db = () => getFirestore();
@@ -55,19 +56,23 @@ async function requireGroupAdmin(uid, group) {
   }
 }
 
+// Everyone with an account is one player, with their user id as the player id.
+async function ensurePlayer(uid) {
+  const ref = db().doc(`players/${uid}`);
+  const snap = await ref.get();
+  if (snap.exists) return snap.data();
+  const player = {...(await profileOf(uid)), uid, ownerId: uid, claimUid: null, viewerIds: [uid]};
+  await ref.set(player);
+  return player;
+}
+
 async function createGroup(uid, {name}) {
   const clean = String(name || "").trim().slice(0, 60);
   if (!clean) throw new ApiError("Give the group a name.");
+  await ensurePlayer(uid);
   const ref = db().collection("groups").doc();
-  const pid = newId();
-  const me = await profileOf(uid);
-  const batch = db().batch();
-  batch.set(ref, {
-    name: clean, createdBy: uid, adminIds: [uid], memberIds: [uid],
-    playerOf: {[uid]: pid}, money: DEFAULT_MONEY, inviteCode: newInviteCode(),
-  });
-  batch.set(ref.collection("players").doc(pid), {...me, uid, claimUid: null});
-  await batch.commit();
+  await ref.set({name: clean, createdBy: uid, adminIds: [uid], memberIds: [uid], inviteCode: newInviteCode()});
+  await syncPeople([uid]);
   return {gid: ref.id};
 }
 
@@ -83,36 +88,25 @@ async function join(uid, {code}) {
 }
 
 async function joinGroupDoc(uid, doc) {
-  const ref = doc.ref;
   const group = doc.data();
-  if (group.memberIds.includes(uid)) return {id: ref.id, name: group.name, already: true};
-  const pid = newId();
-  const batch = db().batch();
-  batch.update(ref, {memberIds: FieldValue.arrayUnion(uid), [`playerOf.${uid}`]: pid});
-  batch.set(ref.collection("players").doc(pid), {...(await profileOf(uid)), uid, claimUid: null});
-  await batch.commit();
-  return {id: ref.id, name: group.name};
+  if (group.memberIds.includes(uid)) return {id: doc.id, name: group.name, already: true};
+  await ensurePlayer(uid);
+  await doc.ref.update({memberIds: FieldValue.arrayUnion(uid)});
+  await syncPeople([...group.memberIds, uid]);
+  return {id: doc.id, name: group.name};
 }
 
 async function joinEventDoc(uid, doc) {
-  const ref = doc.ref;
   const event = doc.data();
-  if (event.memberUids.includes(uid)) return {id: ref.id, name: event.name, already: true};
+  if (event.memberUids.includes(uid)) return {id: doc.id, name: event.name, already: true};
+  const me = await ensurePlayer(uid);
   const update = {memberUids: FieldValue.arrayUnion(uid)};
-  // Someone already in the event's group keeps their group player.
-  let pid = null;
-  if (event.groupId) {
-    const group = await db().doc(`groups/${event.groupId}`).get();
-    pid = group.exists ? (group.data().playerOf || {})[uid] || null : null;
+  if (!(event.players || {})[uid]) {
+    update[`players.${uid}`] = {name: me.name, scorecardName: me.scorecardName || "", uid, noDots: false};
   }
-  const me = await profileOf(uid);
-  if (!pid) {
-    pid = newId();
-    update[`playerOf.${uid}`] = pid;
-  }
-  if (!(event.players || {})[pid]) update[`players.${pid}`] = {...me, uid, claimUid: null, noDots: false};
-  await ref.update(update);
-  return {id: ref.id, name: event.name};
+  await doc.ref.update(update);
+  await syncEvent(doc.ref);
+  return {id: doc.id, name: event.name};
 }
 
 /* ---------- events ---------- */
@@ -123,122 +117,57 @@ async function eventFor(eid) {
   return {ref, id: snap.id, data: snap.data()};
 }
 
-async function eventGroup(event) {
-  if (!event.data.groupId) return null;
-  const snap = await db().doc(`groups/${event.data.groupId}`).get();
-  return snap.exists ? snap.data() : null;
-}
-
-async function requireEventAccess(uid, event) {
-  const group = await eventGroup(event);
-  if (event.data.memberUids.includes(uid) || (group && group.memberIds.includes(uid)) || (await isAppAdmin(uid))) return group;
-  throw new ApiError("You are not part of that event.", 403);
-}
-
 async function requireEventManager(uid, event) {
-  const group = await eventGroup(event);
-  if (event.data.ownerId === uid || (group && group.adminIds.includes(uid)) || (await isAppAdmin(uid))) return group;
-  throw new ApiError("Only the person who created the event, or a group admin, can do that.", 403);
+  if (event.data.ownerId === uid || (await isAppAdmin(uid))) return;
+  throw new ApiError("Only the person who created the event can do that.", 403);
 }
-
-const pidInEvent = (event, group, uid) =>
-  (group && (group.playerOf || {})[uid]) || (event.data.playerOf || {})[uid] || uid;
 
 async function eventAddGuest(uid, {eid, name, id}) {
   const event = await eventFor(eid);
-  await requireEventAccess(uid, event);
+  if (!event.data.memberUids.includes(uid) && !(await isAppAdmin(uid))) {
+    throw new ApiError("You are not part of that event.", 403);
+  }
   const clean = String(name || "").trim().slice(0, 30);
   if (!clean) throw new ApiError("Enter a name.");
   const pid = /^[A-Za-z0-9-]{8,64}$/.test(String(id || "")) ? String(id) : newId();
   if ((event.data.players || {})[pid]) return {id: pid};
-  await event.ref.update({[`players.${pid}`]: {name: clean, scorecardName: "", uid: null, claimUid: null, noDots: false}});
+  const ref = db().doc(`players/${pid}`);
+  const existing = await ref.get();
+  if (existing.exists && existing.data().uid) throw new ApiError("That player has an account.");
+  if (!existing.exists) {
+    await ref.set({name: clean, scorecardName: "", uid: null, ownerId: uid, claimUid: null, viewerIds: [uid]});
+    await syncPlayer(ref);
+  }
+  await event.ref.update({[`players.${pid}`]: {name: clean, scorecardName: "", uid: null, noDots: false}});
   return {id: pid};
-}
-
-async function eventRequestClaim(uid, {eid, playerId}) {
-  const event = await eventFor(eid);
-  await requireEventAccess(uid, event);
-  const guest = (event.data.players || {})[playerId];
-  if (!guest || guest.uid || guest.claimUid) throw new ApiError("That player cannot be claimed.");
-  await event.ref.update({[`players.${playerId}.claimUid`]: uid});
-  return {};
-}
-
-// Moves every mention of one player id in a round to another.
-function renameInRound(round, from, to) {
-  return JSON.parse(JSON.stringify(round).split(JSON.stringify(from)).join(JSON.stringify(to)));
-}
-
-// The guest's rounds in this event move to the claimer's own player.
-async function eventClaimDecision(uid, {eid, playerId, approve}) {
-  const event = await eventFor(eid);
-  await requireEventManager(uid, event);
-  const guest = (event.data.players || {})[playerId];
-  if (!guest || guest.uid || !guest.claimUid) throw new ApiError("That request is no longer open.");
-  if (!approve) {
-    await event.ref.update({[`players.${playerId}.claimUid`]: null});
-    return {};
-  }
-  const claimer = guest.claimUid;
-  const group = await eventGroup(event);
-  const own = pidInEvent(event, group, claimer);
-  if (own === claimer && !event.data.memberUids.includes(claimer)) throw new ApiError("That person is no longer in the event.");
-  const rounds = (await db().collection("rounds").where("eventId", "==", event.id).get()).docs;
-  const theirs = rounds.filter((d) => (d.data().playerIds || []).includes(playerId));
-  if (theirs.some((d) => d.data().playerIds.includes(own))) {
-    throw new ApiError("Both players are in the same round, so they cannot be merged.");
-  }
-  const profile = await profileOf(claimer);
-  const batch = db().batch();
-  theirs.forEach((doc) => {
-    const next = renameInRound(doc.data(), playerId, own);
-    next.roundPlayers = next.roundPlayers.map((p) => p.id === own ? {id: own, name: profile.name} : p);
-    batch.set(doc.ref, next);
-  });
-  const previous = (event.data.players || {})[own] || {};
-  batch.update(event.ref, {
-    [`players.${playerId}`]: FieldValue.delete(),
-    [`players.${own}`]: {...profile, uid: claimer, claimUid: null, noDots: !!(previous.noDots || guest.noDots)},
-  });
-  await batch.commit();
-  return {};
-}
-
-// Takes someone's account out of an event. Their player stays unless removed.
-async function dropFromEvent(ref, data, memberUid) {
-  const update = {memberUids: FieldValue.arrayRemove(memberUid), [`playerOf.${memberUid}`]: FieldValue.delete()};
-  Object.entries(data.players || {}).forEach(([pid, p]) => {
-    if (p.uid === memberUid) update[`players.${pid}.uid`] = null;
-    if (p.claimUid === memberUid) update[`players.${pid}.claimUid`] = null;
-  });
-  await ref.update(update);
 }
 
 async function removeEventPlayer(uid, {eid, playerId}) {
   const event = await eventFor(eid);
   await requireEventManager(uid, event);
-  const player = (event.data.players || {})[playerId];
-  if (!player) return {};
+  if (!(event.data.players || {})[playerId]) return {};
   const update = {[`players.${playerId}`]: FieldValue.delete()};
-  if (player.uid && player.uid !== event.data.ownerId) {
-    update.memberUids = FieldValue.arrayRemove(player.uid);
-    update[`playerOf.${player.uid}`] = FieldValue.delete();
-  }
+  if (playerId !== event.data.ownerId) update.memberUids = FieldValue.arrayRemove(playerId);
   await event.ref.update(update);
+  await syncEvent(event.ref);
   return {};
 }
 
 async function leaveEvent(uid, {eid}) {
   const event = await eventFor(eid);
   if (event.data.ownerId === uid) throw new ApiError("You created this event. Delete it instead.");
-  await dropFromEvent(event.ref, event.data, uid);
+  await event.ref.update({memberUids: FieldValue.arrayRemove(uid), [`players.${uid}`]: FieldValue.delete()});
+  await syncEvent(event.ref);
   return {};
 }
 
 async function removeEventDoc(ref) {
   const rounds = await db().collection("rounds").where("eventId", "==", ref.id).get();
-  for (const doc of rounds.docs) await doc.ref.update({eventId: null});
   await ref.delete();
+  for (const doc of rounds.docs) {
+    await doc.ref.update({eventId: null});
+    await syncRound(doc.ref);
+  }
 }
 
 async function deleteEvent(uid, {eid}) {
@@ -248,31 +177,70 @@ async function deleteEvent(uid, {eid}) {
   return {};
 }
 
-// Admin approves or rejects a member's request to take over a guest player's history.
-async function claimDecision(uid, {gid, playerId, approve}) {
-  const group = await groupFor(gid);
-  await requireGroupAdmin(uid, group);
-  const players = group.ref.collection("players");
-  const guestRef = players.doc(String(playerId || "-"));
-  const guest = await guestRef.get();
-  if (!guest.exists || !guest.data().claimUid || guest.data().uid) throw new ApiError("That request is no longer open.");
-  const claimer = guest.data().claimUid;
+/* ---------- guests claiming their history ---------- */
+async function guestFor(playerId) {
+  const ref = db().doc(`players/${String(playerId || "-")}`);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data().uid) throw new ApiError("That player cannot be claimed.");
+  return {ref, id: snap.id, data: snap.data()};
+}
+
+async function requestClaim(uid, {playerId, eid}) {
+  const guest = await guestFor(playerId);
+  let allowed = (guest.data.viewerIds || []).includes(uid);
+  if (!allowed && eid) {
+    const event = await eventFor(eid);
+    allowed = !!(event.data.players || {})[playerId] && (event.data.viewerIds || []).includes(uid);
+  }
+  if (!allowed) throw new ApiError("That player cannot be claimed.", 403);
+  if (guest.data.claimUid) throw new ApiError("Someone has already asked to be that player.");
+  await ensurePlayer(uid);
+  await guest.ref.update({claimUid: uid});
+  return {};
+}
+
+// Moves every mention of one player id in a round to another.
+function renameInRound(round, from, to) {
+  return JSON.parse(JSON.stringify(round).split(JSON.stringify(from)).join(JSON.stringify(to)));
+}
+
+// Whoever added the guest decides. Approving moves the guest's rounds and events
+// to the claimer's own player.
+async function claimDecision(uid, {playerId, approve}) {
+  const guest = await guestFor(playerId);
+  if (guest.data.ownerId !== uid && !(await isAppAdmin(uid))) {
+    throw new ApiError("Only the person who added that guest can do that.", 403);
+  }
+  const claimer = guest.data.claimUid;
+  if (!claimer) throw new ApiError("That request is no longer open.");
   if (!approve) {
-    await guestRef.update({claimUid: null});
+    await guest.ref.update({claimUid: null});
     return {};
   }
-  if (!group.data.memberIds.includes(claimer)) throw new ApiError("That person is no longer in the group.");
-  const oldPid = (group.data.playerOf || {})[claimer];
-  if (oldPid && oldPid !== playerId) {
-    const used = await db().collection("rounds").where("groupId", "==", group.ref.id)
-        .where("playerIds", "array-contains", oldPid).limit(1).get();
-    if (!used.empty) throw new ApiError("They already have rounds in this group, so the two players cannot be merged automatically.");
+  const rounds = (await db().collection("rounds").where("playerIds", "array-contains", guest.id).get()).docs;
+  if (rounds.some((d) => d.data().playerIds.includes(claimer))) {
+    throw new ApiError("Both players are in the same round, so they cannot be merged.");
   }
+  const events = (await db().collection("events").where(`players.${guest.id}.uid`, "==", null).get()).docs;
+  const profile = await ensurePlayer(claimer);
   const batch = db().batch();
-  if (oldPid && oldPid !== playerId) batch.delete(players.doc(oldPid));
-  batch.update(guestRef, {uid: claimer, claimUid: null});
-  batch.update(group.ref, {[`playerOf.${claimer}`]: playerId});
+  rounds.forEach((doc) => {
+    const next = renameInRound(doc.data(), guest.id, claimer);
+    next.roundPlayers = (next.roundPlayers || []).map((p) => p.id === claimer ? {id: claimer, name: profile.name} : p);
+    batch.set(doc.ref, next);
+  });
+  events.forEach((doc) => {
+    const players = doc.data().players;
+    const noDots = !!((players[claimer] || {}).noDots || players[guest.id].noDots);
+    batch.update(doc.ref, {
+      [`players.${guest.id}`]: FieldValue.delete(),
+      [`players.${claimer}`]: {name: profile.name, scorecardName: profile.scorecardName || "", uid: claimer, noDots},
+    });
+  });
+  batch.delete(guest.ref);
   await batch.commit();
+  for (const doc of events) await syncEvent(doc.ref);
+  for (const doc of rounds) await syncRound(doc.ref);
   return {};
 }
 
@@ -287,51 +255,24 @@ async function setAdmin(uid, {gid, memberUid, admin}) {
   return {};
 }
 
-async function deleteGroupData(ref) {
-  const rounds = await db().collection("rounds").where("groupId", "==", ref.id).get();
-  for (const doc of rounds.docs) await doc.ref.delete();
-  const shared = await db().collection("rounds").where("sharedGroupId", "==", ref.id).get();
-  for (const doc of shared.docs) await doc.ref.update({sharedGroupId: null});
-  const events = await db().collection("events").where("groupId", "==", ref.id).get();
-  for (const doc of events.docs) await removeEventDoc(doc.ref);
-  await db().recursiveDelete(ref);
-}
-
-// Takes someone out of a group. Their player stays as a guest so history is intact.
+// Takes someone out of a group. Rounds stay as they are; only who can see them changes.
 async function dropMember(group, memberUid) {
   const data = group.data;
   const others = data.memberIds.filter((id) => id !== memberUid);
   if (!others.length) {
-    await deleteGroupData(group.ref);
-    return;
+    await group.ref.delete();
+  } else {
+    if (data.adminIds.length === 1 && data.adminIds[0] === memberUid) {
+      throw new ApiError(`You are the only admin of ${data.name}. Make someone else an admin first.`);
+    }
+    await group.ref.update({memberIds: FieldValue.arrayRemove(memberUid), adminIds: FieldValue.arrayRemove(memberUid)});
   }
-  if (data.adminIds.length === 1 && data.adminIds[0] === memberUid) {
-    throw new ApiError(`You are the only admin of ${data.name}. Make someone else an admin first.`);
-  }
-  const mine = await group.ref.collection("players").where("uid", "==", memberUid).get();
-  for (const doc of mine.docs) await doc.ref.update({uid: null});
-  const claims = await group.ref.collection("players").where("claimUid", "==", memberUid).get();
-  for (const doc of claims.docs) await doc.ref.update({claimUid: null});
-  const shared = await db().collection("rounds").where("sharedGroupId", "==", group.ref.id)
-      .where("ownerId", "==", memberUid).get();
-  for (const doc of shared.docs) await doc.ref.update({sharedGroupId: null});
-  await group.ref.update({
-    memberIds: FieldValue.arrayRemove(memberUid),
-    adminIds: FieldValue.arrayRemove(memberUid),
-    [`playerOf.${memberUid}`]: FieldValue.delete(),
-  });
+  await syncPeople(data.memberIds);
 }
 
 async function leaveGroup(uid, {gid}) {
   const group = await groupFor(gid);
-  if (!group.data.memberIds.includes(uid)) return {};
-  if (group.data.memberIds.length === 1) {
-    const rounds = await db().collection("rounds").where("groupId", "==", group.ref.id).limit(1).get();
-    if (!rounds.empty) {
-      throw new ApiError("You are the last member and the group has rounds. Invite someone and make them admin, or keep the group.");
-    }
-  }
-  await dropMember(group, uid);
+  if (group.data.memberIds.includes(uid)) await dropMember(group, uid);
   return {};
 }
 
@@ -339,7 +280,7 @@ async function removeMember(uid, {gid, memberUid}) {
   const group = await groupFor(gid);
   await requireGroupAdmin(uid, group);
   if (memberUid === uid) throw new ApiError("Use Leave group to remove yourself.");
-  await dropMember(group, memberUid);
+  if (group.data.memberIds.includes(memberUid)) await dropMember(group, memberUid);
   return {};
 }
 
@@ -357,15 +298,9 @@ async function removeMeFromRound(uid, {roundId}) {
   const ref = db().doc(`rounds/${String(roundId || "-")}`);
   const snap = await ref.get();
   if (!snap.exists || snap.data().type !== "team") throw new ApiError("Round not found.", 404);
-  const {groupId, eventId, playerIds} = snap.data();
-  let pid = groupId ? ((await groupFor(groupId)).data.playerOf || {})[uid] : null;
-  if (!pid && eventId) {
-    const event = await db().doc(`events/${eventId}`).get();
-    pid = event.exists ? (event.data().playerOf || {})[uid] : null;
-  }
-  pid = pid || uid;
-  if (!(playerIds || []).includes(pid)) throw new ApiError("You are not in that round.");
-  await eraseFromRound(ref, pid);
+  if (!(snap.data().playerIds || []).includes(uid)) throw new ApiError("You are not in that round.");
+  await eraseFromRound(ref, uid);
+  await syncRound(ref);
   return {};
 }
 
@@ -378,56 +313,71 @@ async function deleteAccount(uid, body, token) {
   if (blocked.length) {
     throw new ApiError(`Make someone else an admin first: ${blocked.map((g) => g.name).join(", ")}.`);
   }
+  // A groupmate takes over the guests I added, so their history is not orphaned.
+  const groupmates = [...new Set(groups.docs.flatMap((d) => d.data().memberIds))].filter((id) => id !== uid);
+  const heir = groupmates[0] || null;
+  const hasAccount = async (pid) => (await db().doc(`players/${pid}`).get()).data()?.uid === pid;
 
-  for (const doc of groups.docs) {
-    const group = {ref: doc.ref, data: doc.data()};
-    if (group.data.memberIds.length === 1) {
-      await deleteGroupData(doc.ref);
+  // Team rounds: erase me, and hand on the ones I started that others played.
+  const mine = new Map();
+  for (const query of [
+    db().collection("rounds").where("playerIds", "array-contains", uid),
+    db().collection("rounds").where("ownerId", "==", uid),
+  ]) (await query.get()).docs.forEach((d) => mine.set(d.id, d));
+  for (const doc of mine.values()) {
+    const r = doc.data();
+    const others = (r.playerIds || []).filter((pid) => pid !== uid && !String(pid).startsWith("former-"));
+    if (r.type === "personal" || (r.ownerId === uid && !others.length)) {
+      await doc.ref.delete();
       continue;
     }
-    const pid = (group.data.playerOf || {})[uid];
-    if (pid) {
-      const rounds = await db().collection("rounds").where("groupId", "==", doc.id)
-          .where("playerIds", "array-contains", pid).get();
-      for (const r of rounds.docs) await eraseFromRound(r.ref, pid);
-      await doc.ref.collection("players").doc(pid).delete();
-    }
-    await dropMember(group, uid);
-    if (pid) {
-      const events = await db().collection("events").where("groupId", "==", doc.id).get();
-      for (const e of events.docs) {
-        if ((e.data().players || {})[pid]) await e.ref.update({[`players.${pid}`]: FieldValue.delete()});
+    await eraseFromRound(doc.ref, uid);
+    if (r.ownerId === uid) {
+      let next = heir;
+      for (const pid of others) {
+        if (await hasAccount(pid)) {
+          next = pid;
+          break;
+        }
       }
+      await doc.ref.update({ownerId: next});
     }
   }
 
-  // Events: erase my player and rounds, then pass the event on or remove it.
-  const events = await db().collection("events").where("memberUids", "array-contains", uid).get();
-  for (const doc of events.docs) {
+  // Events: leave, then pass on or remove the ones I created.
+  const events = new Map();
+  for (const query of [
+    db().collection("events").where("memberUids", "array-contains", uid),
+    db().collection("events").where("ownerId", "==", uid),
+  ]) (await query.get()).docs.forEach((d) => events.set(d.id, d));
+  for (const doc of events.values()) {
     const data = doc.data();
-    const pid = (data.playerOf || {})[uid] || uid;
-    const rounds = await db().collection("rounds").where("eventId", "==", doc.id)
-        .where("playerIds", "array-contains", pid).get();
-    for (const r of rounds.docs) await eraseFromRound(r.ref, pid);
-    await dropFromEvent(doc.ref, data, uid);
-    if ((data.players || {})[pid]) await doc.ref.update({[`players.${pid}`]: FieldValue.delete()});
-    if (data.ownerId === uid) {
-      const next = data.memberUids.find((id) => id !== uid);
-      if (next) await doc.ref.update({ownerId: next});
-      else if (!data.groupId) await removeEventDoc(doc.ref);
-      else await doc.ref.update({ownerId: null});
+    const next = data.memberUids.find((id) => id !== uid) || null;
+    if (data.ownerId === uid && !next) {
+      await removeEventDoc(doc.ref);
+      continue;
     }
+    await doc.ref.update({
+      memberUids: FieldValue.arrayRemove(uid),
+      [`players.${uid}`]: FieldValue.delete(),
+      ownerId: data.ownerId === uid ? next : data.ownerId,
+    });
+    await syncEvent(doc.ref);
   }
 
-  const own = await db().collection("rounds").where("ownerId", "==", uid).get();
-  for (const doc of own.docs) {
-    const r = doc.data();
-    if (r.type === "personal" || (!r.groupId && !r.eventId)) await doc.ref.delete();
-    else {
-      if (!r.groupId && (r.playerIds || []).includes(uid)) await eraseFromRound(doc.ref, uid);
-      await doc.ref.update({ownerId: null});
-    }
+  const guests = await db().collection("players").where("ownerId", "==", uid).get();
+  for (const doc of guests.docs) {
+    if (doc.id === uid) continue;
+    if (heir) await doc.ref.update({ownerId: heir});
+    else await doc.ref.delete();
   }
+  const claims = await db().collection("players").where("claimUid", "==", uid).get();
+  for (const doc of claims.docs) await doc.ref.update({claimUid: null});
+  await db().doc(`players/${uid}`).delete();
+
+  for (const doc of groups.docs) await dropMember({ref: doc.ref, data: doc.data()}, uid);
+  if (groupmates.length) await syncPeople(groupmates);
+
   const courses = await db().collection("courses").where("createdBy", "==", uid).get();
   for (const doc of courses.docs) await doc.ref.update({createdBy: null});
   const usage = await db().collection("usage").where("uid", "==", uid).get();
@@ -441,7 +391,7 @@ async function deleteAccount(uid, body, token) {
 const ACTIONS = {
   createGroup, join, claimDecision, setAdmin, leaveGroup,
   removeMember, removeMeFromRound, deleteAccount,
-  eventAddGuest, eventRequestClaim, eventClaimDecision, removeEventPlayer, leaveEvent, deleteEvent,
+  requestClaim, eventAddGuest, removeEventPlayer, leaveEvent, deleteEvent,
 };
 
 async function handleApi(req, res) {

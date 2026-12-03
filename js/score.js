@@ -4,18 +4,16 @@ function openRound(round){
     if(round.complete===false && round.ownerId===me.uid) return go('score',{id:round.id, pid:round.ownerId});
     return go('player-round',{id:round.id, pid:round.playerIds[0]});
   }
-  if(round.groupId && round.groupId!==currentGroupId && groupOf(round.groupId)){ currentGroupId = round.groupId; store('golf.group', round.groupId); refreshDerived(); }
+  if(round.complete===false && !inRound(round)) return setStatus('That round is still being played');
   go(round.complete===false ? 'live' : 'round-summary', {id:round.id});
 }
 
 function roundLine(round){
-  const group = round.groupId ? groupOf(round.groupId) : null;
   const event = eventById(round.eventId);
-  const where = group ? group.name : (event ? event.name : 'No group');
   return el('div',{class:'player-line round-item',onclick:()=>openRound(round)},[
     el('div',{},[
       el('div',{style:'font-weight:600;'}, `${round.date} — ${round.course||'No course'}`),
-      el('div',{class:'muted'}, round.type==='personal' ? 'Personal round' : `Team round · ${where} · ${(round.playerIds||[]).length} players`)
+      el('div',{class:'muted'}, round.type==='personal' ? 'Personal round' : `Team round · ${event ? event.name+' · ' : ''}${(round.playerIds||[]).length} players`)
     ]),
     el('span',{class:'muted'},'›')
   ]);
@@ -37,7 +35,7 @@ function renderHome(app){
   recent.forEach(r=>card.appendChild(roundLine(r)));
   app.appendChild(card);
   if(!groups.length) app.appendChild(el('div',{class:'card'},[
-    el('div',{style:'font-size:14px;margin-bottom:8px;'},'Playing with others? You can start a team round or event as it is, or join a group with an invite code.'),
+    el('div',{style:'font-size:14px;margin-bottom:8px;'},'Join or create a group to pick friends when you play and see each other’s rounds.'),
     el('button',{class:'btn secondary',onclick:()=>go('group')},'Join or create a group')
   ]));
 }
@@ -46,20 +44,15 @@ function renderHome(app){
 function renderStartRound(app){
   const from = route.params.eventId ? eventById(route.params.eventId) : null;
   const st = formState('__startState', ()=>({
-    type: from || currentGroup() || allEvents().length ? 'team' : 'personal',
+    type: from || groups.length || allEvents().length ? 'team' : 'personal',
     course:'', courseId:null, tee:'', date:todayStr(),
-    groupId: from ? (from.groupId && groupOf(from.groupId) ? from.groupId : '') : (currentGroupId||''),
     eventId: from ? from.id : undefined,
-    share:false, picked:null, pickKey:null, guests:[], guestName:'', money:{...DEFAULT_MONEY}, error:null
+    private:false, picked:null, pickKey:null, guests:[], guestName:'', money:lastMoney(), error:null
   }));
-  if(st.groupId && !groupOf(st.groupId)) st.groupId = '';
-  const group = st.groupId ? groupOf(st.groupId) : null;
-  const shareGroup = currentGroup();
   const team = st.type==='team';
-
-  // Events that fit the chosen group. With no group: events without one, or from a group I am not in.
-  const options = allEvents().filter(e=> group ? e.groupId===group.id : !(e.groupId && groupOf(e.groupId)));
-  const auto = eventOn(st.date, group ? group.id : null);
+  // Events I belong to.
+  const options = allEvents().filter(e=>(e.memberUids||[]).includes(me.uid));
+  const auto = eventOn(st.date);
   const eventId = st.eventId===undefined ? (auto ? auto.id : '') : st.eventId;
   const event = options.find(e=>e.id===eventId) || null;
 
@@ -67,8 +60,6 @@ function renderStartRound(app){
   kind.appendChild(el('div',{style:'display:flex;gap:8px;'},[['personal','Personal'],['team','Team']].map(([v,label])=>
     el('button',{class: st.type===v ? 'btn' : 'btn ghost', style:'flex:1;', onclick:()=>{ st.type = v; render(); }}, label))));
   kind.appendChild(el('div',{class:'small-note'}, !team ? 'Just you. No teams or money.' : 'Players, teams and money games.'));
-  if(team && groups.length) kind.appendChild(el('div',{style:'margin-top:10px;'}, field('Group', selectOf([...groups.map(g=>[g.id,g.name]), ['','No group']], st.groupId,
-    v=>{ st.groupId = v; st.eventId = undefined; if(v){ currentGroupId = v; store('golf.group', v); } render(); }))));
   app.appendChild(kind);
 
   const card = el('div',{class:'card'});
@@ -110,26 +101,24 @@ function renderStartRound(app){
   card.appendChild(field('Round date', date));
 
   if(team && options.length) card.appendChild(field('Event', selectOf([['','None'], ...options.map(e=>[e.id,e.name])], event ? event.id : '', v=>{ st.eventId = v; render(); })));
-  if(!team && shareGroup) card.appendChild(checkRow('Share this round with '+shareGroup.name, st.share, v=>{ st.share = v; }));
+  if(!team && groups.length) card.appendChild(checkRow('Keep this round private', st.private, v=>{ st.private = v; }));
   app.appendChild(card);
 
-  const myPid = (group && group.playerOf && group.playerOf[me.uid]) || (event && event.playerOf && event.playerOf[me.uid]) || me.uid;
   let candidates = [];
   if(team){
-    candidates = playerPool(group && group.id, event);
-    if(!candidates.some(p=>p.id===myPid)) candidates.push({...selfPlayer(), id:myPid});
+    candidates = playerPool(event);
     // Start with the event's players ticked, or just me.
-    const key = st.groupId+'|'+(event ? event.id : '');
+    const key = event ? event.id : '';
     if(st.pickKey!==key){
       const inEvent = Object.keys((event && event.players) || {});
       st.pickKey = key;
-      st.picked = new Set([...(inEvent.length ? inEvent : [myPid]), ...st.guests.map(g=>g.id)]);
+      st.picked = new Set([...(inEvent.length ? inEvent : [me.uid]), ...st.guests.map(g=>g.id)]);
     }
     const who = el('div',{class:'card'});
     who.appendChild(playerPicker(st, candidates, 'Who is playing?'));
     who.appendChild(el('div',{class:'small-note'},'You can also add players once the round has started.'));
     app.appendChild(who);
-    if(!group && !event) app.appendChild(moneyDetails(st));
+    if(!event) app.appendChild(moneyDetails(st));
   }
   if(st.error) app.appendChild(errorText(st.error));
 
@@ -140,28 +129,27 @@ function renderStartRound(app){
     const base = {
       type: st.type, ownerId: me.uid, date: st.date,
       course: match ? match.name : typed, courseId: match ? match.key : courseKey(typed), tee: st.tee || '',
-      complete:false, deletedAt:null, sharedGroupId:null
+      complete:false, deletedAt:null, viewerIds:[me.uid]
     };
     let data, chosen = [];
     if(!team){
-      data = {...base, groupId:null, eventId:null, sharedGroupId: st.share && shareGroup ? shareGroup.id : null,
+      data = {...base, eventId:null, private: !!st.private,
         playerIds:[me.uid], roundPlayers:[{id:me.uid, name:myName()}],
         scores:{[me.uid]:{holes:Array(18).fill(0), gross:0, dots:0}}};
     } else {
-      const money = group ? {...DEFAULT_MONEY, ...(group.money||{})} : (event ? {...DEFAULT_MONEY, ...(event.money||{})} : cleanMoney(st.money));
+      const money = event ? {...DEFAULT_MONEY, ...(event.money||{})} : cleanMoney(st.money);
       if(!money){ st.error = MONEY_RULE; render(); return; }
       const all = [...candidates, ...st.guests.filter(g=>!candidates.some(c=>c.id===g.id))];
       chosen = all.filter(p=>st.picked.has(p.id));
-      data = {...base, groupId: group ? group.id : null, eventId: event ? event.id : null, money,
+      data = {...base, eventId: event ? event.id : null, money,
         playerIds: chosen.map(p=>p.id), roundPlayers: chosen.map(p=>({id:p.id, name:p.name})), scores:{},
         noDots: chosen.filter(p=>event && ((event.players||{})[p.id]||{}).noDots).map(p=>p.id)};
     }
-    if(!(await createRound(id, data))) return;
     // Remember new guests so they can be picked again and claim their history later.
-    for(const g of st.guests.filter(g=>chosen.some(p=>p.id===g.id))){
-      if(group) await guarded(()=>groupRef(group.id).collection('players').doc(g.id).set({name:g.name, scorecardName:'', uid:null, claimUid:null}));
-      if(event) await guarded(()=>api('eventAddGuest',{eid:event.id, name:g.name, id:g.id}));
-    }
+    const newGuests = st.guests.filter(g=>chosen.some(p=>p.id===g.id));
+    for(const g of newGuests) await createGuest(g.id, g.name);
+    if(!(await createRound(id, data))) return;
+    if(event) for(const g of newGuests) await guarded(()=>api('eventAddGuest',{eid:event.id, name:g.name, id:g.id}));
     delete window.__startState;
     if(data.type==='personal') go('score',{id, pid:me.uid});
     else go('live',{id});
