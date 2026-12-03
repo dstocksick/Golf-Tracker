@@ -12,4 +12,5 @@ Read `PROJECT_BRIEF.md` first — it has the architecture, features, game rules,
 - Commit messages: end with `Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>`; no double quotes inside a PowerShell `git commit -m @'...'@` message (they split into extra arguments).
 - The Gemini API is paid (prepaid credits). Don't run scorecard photos through it repeatedly; use the saved fixtures (`scorecard-test-data*.json`, local only).
 - Install CLI tools as local devDependencies, not global npm.
+- Keep `TODO.md` current: add open questions and actions as they come up, and move finished ones to Done.
 - Keep `PROJECT_BRIEF.md` current when features change, and keep replies short.
