@@ -1598,9 +1598,9 @@ function renderTeams(app){
 
 function renderHistory(app){
   const group = currentGroup();
-  const st = formState('__historyState', ()=>({tab:'group'}));
+  const st = formState('__historyState', ()=>({tab:'mine'}));
   const tab = group ? st.tab : 'mine';
-  if(group) app.appendChild(el('div',{style:'display:flex;gap:8px;margin-bottom:14px;'},[['group','Group rounds'],['mine','My rounds']].map(([v,label])=>
+  if(group) app.appendChild(el('div',{style:'display:flex;gap:8px;margin-bottom:14px;'},[['mine','My rounds'],['group','Others in my group']].map(([v,label])=>
     el('button',{class: tab===v ? 'btn small' : 'btn ghost small', style:'flex:1;', onclick:()=>{ st.tab = v; render(); }}, label))));
 
   if(tab==='mine'){
@@ -1623,10 +1623,12 @@ function renderHistory(app){
     return;
   }
 
-  const shared = sharedRounds();
-  const rlist = [...finishedRounds(), ...shared].sort(byDateDesc);
+  // Only what is not already under My rounds.
+  const others = r=>r.ownerId!==me.uid && !(r.playerIds||[]).includes(me.uid);
+  const rlist = [...finishedRounds(), ...sharedRounds()].filter(others).sort(byDateDesc);
+  app.appendChild(el('div',{class:'small-note',style:'margin-bottom:10px;'}, 'From '+group.name+'. Open a group on the Group tab to change it.'));
   if(!rlist.length){
-    app.appendChild(el('div',{class:'card'},el('div',{class:'empty'},'No completed rounds yet — start one from Home.')));
+    app.appendChild(el('div',{class:'card'},el('div',{class:'empty'},'No rounds from others in this group yet.')));
     return;
   }
   if(!window.__historyExpanded) window.__historyExpanded = new Set();
