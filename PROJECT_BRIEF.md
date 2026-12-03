@@ -44,6 +44,8 @@ Built 2026-12-02 for the user to try and give feedback. The sections after this 
 
 **Playing with others:** the two round types are shown as Just me (`personal`) and With others (`team`). Starting With others offers to join any live round on that course and date that you can see (api `joinRound`). In a live round each person changes their own card (`ownCard: [uid]`) plus cards they have taken on for people not keeping their own (`keeps: {uid: [pid]}`); adding a player takes on their card. The starter can fix anything, sets teams and money, and completes the round. Money games start switched off.
 
+**Handicap:** shown on the profile page for yourself, an estimate using World Handicap System rules (`handicapIndex` in `golf-math.js`): score differentials from the last 20 full 18-hole rounds on a tee with rating and slope, net double bogey cap when hole scores exist, at least 3 rounds. No playing-conditions adjustment or 9-hole rounds.
+
 **Later:** notify a user when someone in their group completes a round (on iPhone this needs the app added to the home screen, plus a server function).
 
 Emulator data is saved only on a clean shutdown, so expect to reseed. Password reset and email-change messages are not really sent. Photo reading from the test copy calls the live (paid) reader.

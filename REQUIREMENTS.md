@@ -159,6 +159,9 @@ These replace the earlier decisions about group money settings, private-unless-s
 - **PW4** The starter can correct any score, sets teams and money games, and completes the round.
 - **PW5** Money games start switched off. Live leaderboard and bets cover everyone in the round.
 
+### Handicap (2026-12-02)
+- **HC1** The profile shows the handicap and how many rounds are used to calculate it.
+
 ### N12 Events
 - **EV1** Users can create an event, such as the Lake Open.
 - **EV2** A round can be designated as part of an event.

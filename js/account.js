@@ -105,7 +105,40 @@ function downloadMyData(){
   setTimeout(()=>URL.revokeObjectURL(url), 2000);
 }
 
+// My rounds that can count: 18 holes on a tee with a rating and slope.
+function myHandicap(){
+  const entries = myEntries().filter(({round})=>!round.deletedAt).reverse();
+  const usable = [];
+  let missingTee = 0;
+  entries.forEach(({round, pid})=>{
+    const s = (round.scores||{})[pid] || {};
+    const full = Array.isArray(s.holes) ? validHoles(eighteenHoles(s.holes)) : false;
+    if(!full && (Array.isArray(s.holes) || !(s.gross>0))) return;
+    const course = courseForRound(round);
+    const tee = course ? (course.tees||[]).find(t=>t.name===round.tee) || playedTee(course) : null;
+    if(!tee || !tee.rating || !tee.slope){ missingTee++; return; }
+    usable.push({gross: full ? sumArr(eighteenHoles(s.holes)) : s.gross, holes: full ? eighteenHoles(s.holes) : null,
+      rating: Number(tee.rating), slope: Number(tee.slope), par: coursePar(course), strokeIndex: course.strokeIndex});
+  });
+  return {...handicapIndex(usable), missingTee};
+}
+
+function renderHandicap(app){
+  const h = myHandicap();
+  const card = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'},'Handicap')]);
+  const plural = n => n+' round'+(n===1 ? '' : 's');
+  if(h.index===null) card.appendChild(el('div',{class:'muted'}, `At least 3 rounds are needed. You have ${h.rounds}.`));
+  else {
+    card.appendChild(el('div',{class:'display',style:'font-size:48px;line-height:1;font-weight:700;color:var(--fairway);'}, h.index<0 ? '+'+Math.abs(h.index).toFixed(1) : h.index.toFixed(1)));
+    card.appendChild(el('div',{style:'margin-top:6px;font-size:14px;font-weight:600;'}, `Best ${h.used} of your last ${plural(h.rounds)}`));
+  }
+  if(h.missingTee) card.appendChild(el('div',{class:'small-note',style:'margin-top:6px;'}, `${plural(h.missingTee)} left out: no course rating and slope. Add them on the Courses tab.`));
+  card.appendChild(el('div',{class:'small-note',style:'margin-top:6px;'},'An estimate using World Handicap System rules, not an official handicap.'));
+  app.appendChild(card);
+}
+
 function renderProfile(app){
+  renderHandicap(app);
   const st = formState('__profileState', ()=>({
     name: myName(), scorecardName: (profile && profile.scorecardName)||'', email: '',
     first: (profile && profile.firstName)||'', last: (profile && profile.lastName)||'',

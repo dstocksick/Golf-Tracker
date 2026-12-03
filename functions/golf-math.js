@@ -259,5 +259,41 @@
     return fields;
   }
 
-  return {DEFAULT_MONEY, moneyOf, computeDots, computeTeamResults, computeBets, snapshotResults, anonymizeRound};
+  // Handicap index, following the World Handicap System: the best score
+  // differentials from the last 20 rounds. How many count, and the adjustment,
+  // depend on how many rounds there are: [at least, used, adjustment].
+  const HANDICAP_TABLE = [[20, 8, 0], [19, 7, 0], [17, 6, 0], [15, 5, 0], [12, 4, 0],
+    [9, 3, 0], [7, 2, 0], [6, 2, -1], [5, 1, 0], [4, 1, -1], [3, 1, -2]];
+
+  function handicapFrom(differentials) {
+    const recent = differentials.slice(-20);
+    const row = HANDICAP_TABLE.find((r) => recent.length >= r[0]);
+    if (!row) return {index: null, used: 0, rounds: recent.length};
+    const best = recent.slice().sort((a, b) => a - b).slice(0, row[1]);
+    const average = best.reduce((s, x) => s + x, 0) / best.length;
+    return {index: Math.min(54, Math.round((average + row[2]) * 10) / 10), used: row[1], rounds: recent.length};
+  }
+
+  // Rounds oldest first: {gross, holes, rating, slope, par, strokeIndex}. A bad
+  // hole only counts up to net double bogey (par + 5 before there is an index).
+  function handicapIndex(rounds) {
+    const differentials = [];
+    rounds.forEach((r) => {
+      let gross = r.gross;
+      if (r.holes && r.par) {
+        const index = handicapFrom(differentials).index;
+        const par = r.par.reduce((s, x) => s + x, 0);
+        const course = index === null ? 0 : Math.max(0, Math.round(index * r.slope / 113 + r.rating - par));
+        gross = r.holes.reduce((sum, score, i) => {
+          const hardness = (r.strokeIndex && r.strokeIndex[i]) || i + 1;
+          const strokes = Math.floor(course / 18) + (hardness <= course % 18 ? 1 : 0);
+          return sum + Math.min(score, r.par[i] + (index === null ? 5 : 2 + strokes));
+        }, 0);
+      }
+      differentials.push(Math.round((113 / r.slope) * (gross - r.rating) * 10) / 10);
+    });
+    return handicapFrom(differentials);
+  }
+
+  return {handicapIndex, DEFAULT_MONEY, moneyOf, computeDots, computeTeamResults, computeBets, snapshotResults, anonymizeRound};
 }));
