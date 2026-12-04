@@ -18,7 +18,7 @@ function openPendingInvite(){
   route = { view:'group-join', params:{} };
 }
 
-function groupState(){ return formState('__groupState', ()=>({newName:'', code:'', guest:'', open:null, invite:false, manage:false, error:null, message:null, busy:false})); }
+function groupState(){ return formState('__groupState', ()=>({newName:'', code:'', guest:'', open:null, guestsOpen:false, invite:false, manage:false, error:null, message:null, busy:false})); }
 
 async function groupAction(st, work, done){
   st.error = null; st.message = null; st.busy = true; render();
@@ -127,7 +127,9 @@ function inviteBox(st, group, admin){
 function groupDetails(st, group){
   const admin = isGroupAdmin(group.id);
   const box = el('div',{style:'margin-top:8px;'});
-  players.slice().sort((a,b)=>a.name.localeCompare(b.name)).forEach(p=>{
+  // Members are the group. Guests belong to whoever added them, so they are listed apart.
+  const sorted = players.slice().sort((a,b)=>a.name.localeCompare(b.name));
+  const line = (p, into)=>{
     const avg = playerAvg(p.id);
     const isMember = !!p.uid;
     const tags = [isMember ? (group.adminIds.includes(p.uid) ? 'Admin' : 'Member') : 'Guest'];
@@ -141,16 +143,21 @@ function groupDetails(st, group){
       actions.push(el('button',{class:'link-btn',onclick:()=>groupAction(st, ()=>api('setAdmin',{gid:group.id, memberUid:p.uid, admin:!isAdm}))}, isAdm ? 'Remove admin' : 'Make admin'));
       actions.push(confirmAction('member:'+p.uid, 'Remove', ()=>groupAction(st, ()=>api('removeMember',{gid:group.id, memberUid:p.uid})), 'Remove from group?'));
     }
-    box.appendChild(el('div',{class:'player-line',style:'flex-wrap:wrap;gap:6px;'},[
+    into.appendChild(el('div',{class:'player-line',style:'flex-wrap:wrap;gap:6px;'},[
       el('div',{},[el('div',{style:'font-weight:600;'}, p.name), el('div',{class:'muted'}, tags.join(' · ')+' · '+(avg!==null ? 'avg '+avg.toFixed(1) : 'no rounds'))]),
       el('div',{style:'display:flex;gap:12px;align-items:center;flex-wrap:wrap;'}, actions)
     ]));
-  });
+  };
+  sorted.filter(p=>p.uid).forEach(p=>line(p, box));
 
-  box.appendChild(el('button',{class:'btn',style:'width:100%;margin-top:12px;',onclick:()=>{ st.invite = !st.invite; render(); }}, st.invite ? 'Close invite' : 'Invite someone'));
-  if(st.invite) box.appendChild(inviteBox(st, group, admin));
-
-  box.appendChild(el('div',{style:'display:flex;gap:8px;margin-top:12px;'},[
+  const guests = sorted.filter(p=>!p.uid);
+  const section = el('details',{style:'margin-top:10px;'});
+  section.open = st.guestsOpen;
+  section.addEventListener('toggle', ()=>{ st.guestsOpen = section.open; });
+  section.appendChild(el('summary',{style:'cursor:pointer;font-weight:600;color:var(--sky);'}, 'Guests ('+guests.length+')'));
+  section.appendChild(el('div',{class:'small-note',style:'margin-top:6px;'},'Added by members. They have no sign-in and are not in the group.'));
+  guests.forEach(p=>line(p, section));
+  section.appendChild(el('div',{style:'display:flex;gap:8px;margin-top:12px;'},[
     boundInput(st,'guest',{placeholder:'Add a guest player',maxlength:'30'}),
     el('button',{class:'btn secondary',onclick:async()=>{
       const name = st.guest.trim();
@@ -159,6 +166,10 @@ function groupDetails(st, group){
       await createGuest(uid(), name);
     }},'Add')
   ]));
+  box.appendChild(section);
+
+  box.appendChild(el('button',{class:'btn',style:'width:100%;margin-top:12px;',onclick:()=>{ st.invite = !st.invite; render(); }}, st.invite ? 'Close invite' : 'Invite someone'));
+  if(st.invite) box.appendChild(inviteBox(st, group, admin));
 
   box.appendChild(el('div',{class:'row',style:'margin-top:12px;'},[
     el('button',{class:'link-btn',onclick:()=>go('teams')},'Suggest balanced teams'),
@@ -171,7 +182,7 @@ function groupDetails(st, group){
 
 // Opening a group also makes it the one the rest of the app shows.
 function toggleGroup(st, gid){
-  st.invite = false; st.manage = false; st.error = null; st.message = null; st.guest = '';
+  st.invite = false; st.manage = false; st.guestsOpen = false; st.error = null; st.message = null; st.guest = '';
   st.open = st.open===gid ? null : gid;
   if(st.open && gid!==currentGroupId){
     currentGroupId = gid; store('golf.group', gid);

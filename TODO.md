@@ -10,6 +10,7 @@ Running list of open questions and actions. Add items as they come up; move fini
 - **Handicaps on the Group page?**
 
 ## Actions
+- **Update notice (offered 2026-12-03):** phones kept showing the old version after a release. Have the app check on opening and show New version available, tap to update.
 - **Try on the live site:** the Send invite button on your phone, and joining from the link.
 - **Groups page, step 2:** search and pending invites, after step 1 is approved.
 - **Refilling the test copy:** `scripts/seed.js` no longer works now that live data is locked. Replace it with one that copies through the read-only access (done by hand 2026-12-03). Also export the test data after changes (`firebase emulators:export .emulator-data --project demo-golf --force`), since an unclean stop loses them.
