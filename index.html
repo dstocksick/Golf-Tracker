@@ -293,7 +293,7 @@ function renderTabs(){
   const tabs = [['home','Home'],['history','History'],['stats','Stats'],['group','Group'],['events','Events'],['courses','Courses']];
   const families = {
     home:['home','new-round','live','score'], history:['history','round-summary','player-round','team-results'],
-    events:['events','event'], group:['group','group-join','group-create','teams'], courses:['courses','course-edit']
+    events:['events','event'], group:['group','group-join','group-create','teams','player'], courses:['courses','course-edit']
   };
   tabs.forEach(([id,label])=>{
     const b = document.createElement('button');
@@ -499,7 +499,7 @@ const VIEWS = {
   home: renderHome, 'new-round': renderStartRound, live: renderLiveLeaderboard, score: renderScore,
   'edit-round': renderEditRound, history: renderHistory, 'round-summary': renderRoundSummary,
   'player-round': renderPlayerRound, 'team-results': renderTeamResults, stats: renderStats,
-  events: renderEvents, event: renderEvent, group: renderGroup, 'group-join': renderGroupJoin, 'group-create': renderGroupCreate, teams: renderTeams,
+  events: renderEvents, event: renderEvent, group: renderGroup, 'group-join': renderGroupJoin, 'group-create': renderGroupCreate, player: renderPlayerHistory, teams: renderTeams,
   courses: renderCourses, 'course-edit': renderCourseEdit, profile: renderProfile
 };
 
@@ -1851,8 +1851,11 @@ function renderPlayerRound(app){
   const par = roundPar(round);
 
   const card = el('div',{class:'card'});
-  const toSummary = route.params.from==='round-summary';
-  card.appendChild(el('button',{class:'link-btn',style:'margin-bottom:6px;',onclick:()=>toSummary ? go('round-summary',{id:round.id}) : go('history')}, toSummary ? '‹ Round' : '‹ History'));
+  // Back goes to wherever the scorecard was opened from.
+  const [backLabel, back] = route.params.from==='round-summary' ? ['‹ Round', ()=>go('round-summary',{id:round.id})]
+    : route.params.from==='player' ? ['‹ Rounds', ()=>go('player',{pid})]
+    : ['‹ History', ()=>go('history')];
+  card.appendChild(el('button',{class:'link-btn',style:'margin-bottom:6px;',onclick:back}, backLabel));
   card.appendChild(el('h3',{style:'margin:0;'}, nameOf(round,pid)));
   card.appendChild(el('div',{class:'muted',style:'margin-bottom:6px;'}, round.course ? `${round.date} — ${round.course}` : round.date));
   const courseInfo = courseSummaryText(courseForRound(round));

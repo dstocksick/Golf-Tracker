@@ -144,7 +144,10 @@ function groupDetails(st, group){
       actions.push(confirmAction('member:'+p.uid, 'Remove', ()=>groupAction(st, ()=>api('removeMember',{gid:group.id, memberUid:p.uid})), 'Remove from group?'));
     }
     into.appendChild(el('div',{class:'player-line',style:'flex-wrap:wrap;gap:6px;'},[
-      el('div',{},[el('div',{style:'font-weight:600;'}, p.name), el('div',{class:'muted'}, tags.join(' · ')+' · '+(avg!==null ? 'avg '+avg.toFixed(1) : 'no rounds'))]),
+      el('button',{style:'background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer;',onclick:()=>go('player',{pid:p.id})},[
+        el('div',{style:'font-weight:600;color:var(--sky);'}, p.name+' ›'),
+        el('div',{class:'muted'}, tags.join(' · ')+' · '+(avg!==null ? 'avg '+avg.toFixed(1) : 'no rounds'))
+      ]),
       el('div',{style:'display:flex;gap:12px;align-items:center;flex-wrap:wrap;'}, actions)
     ]));
   };
@@ -189,6 +192,30 @@ function toggleGroup(st, gid){
     ['__teamsState','__teamResultsState','__historyExpanded'].forEach(k=>{ delete window[k]; });
   }
   render();
+}
+
+// One person's finished rounds that I am allowed to see, newest first.
+function renderPlayerHistory(app){
+  const pid = route.params.pid;
+  app.appendChild(backToGroups());
+  const list = visibleRounds.filter(r=>!r.deletedAt && r.complete!==false && (r.playerIds||[]).includes(pid) && !((r.scores||{})[pid]||{}).former).sort(byDateDesc);
+  const known = playerDoc(pid);
+  const card = el('div',{class:'card'},[el('h3',{style:'margin-top:0;'}, known ? known.name : (list.length ? nameOf(list[0], pid) : 'Player'))]);
+  if(!list.length) card.appendChild(el('div',{class:'empty'},'No rounds to show.'));
+  list.forEach(r=>{
+    const s = (r.scores||{})[pid] || {};
+    const hasCard = Array.isArray(s.holes);
+    const par = roundPar(r);
+    const toPar = par && validHoles(s.holes) ? ' ('+toParText(holesToPar(s.holes, par))+')' : '';
+    const attrs = {class:'player-line'+(hasCard ? ' round-item' : '')};
+    if(hasCard) attrs.onclick = ()=>go('player-round',{id:r.id, pid, from:'player'});
+    card.appendChild(el('div',attrs,[
+      el('div',{},[el('div',{style:'font-weight:600;'}, `${r.date} — ${r.course||'No course'}`),
+        el('div',{class:'muted'}, (r.type==='personal' ? 'Just me' : 'With others')+(hasCard ? '' : ' · no hole scores'))]),
+      el('div',{style:'font-weight:700;white-space:nowrap;'}, (scoreOf(r,pid).gross || '–')+toPar+(hasCard ? ' ›' : ''))
+    ]));
+  });
+  app.appendChild(card);
 }
 
 function renderGroup(app){
