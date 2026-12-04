@@ -1676,10 +1676,13 @@ function renderHistory(app){
         (r.playerIds||[]).slice().sort((a,b)=>grossOf(a)-grossOf(b)).forEach(pid=>{
           const s = (r.scores||{})[pid] || {};
           const teamCell = el('td',{},[s.team ? 'Team '+s.team : '–', (s.team && s.team===winnerNum) ? el('span',{class:'badge complete',style:'margin-left:6px;'},'Winner') : null]);
-          const nameCell = Array.isArray(s.holes)
-            ? el('button',{class:'link-btn',style:'font-size:inherit;text-align:left;',onclick:(e)=>{ e.stopPropagation(); go('player-round',{id:r.id, pid}); }}, nameOf(r,pid))
+          // With hole scores, tapping anywhere on the row opens that scorecard.
+          const hasCard = Array.isArray(s.holes);
+          const nameCell = hasCard
+            ? el('button',{class:'link-btn',style:'font-size:inherit;text-align:left;'}, nameOf(r,pid)+' ›')
             : nameOf(r,pid);
-          table.appendChild(el('tr',{},[el('td',{},nameCell), ...(hasTeams ? [teamCell] : []), el('td',{}, s.former ? '–' : String(scoreOf(r,pid).gross)), el('td',{}, s.former ? '–' : String(s.dots||0))]));
+          const rowAttrs = hasCard ? {style:'cursor:pointer;', onclick:(e)=>{ e.stopPropagation(); go('player-round',{id:r.id, pid}); }} : {};
+          table.appendChild(el('tr',rowAttrs,[el('td',{},nameCell), ...(hasTeams ? [teamCell] : []), el('td',{}, s.former ? '–' : String(scoreOf(r,pid).gross)), el('td',{}, s.former ? '–' : String(s.dots||0))]));
         });
         card.appendChild(table);
         if(resultText) card.appendChild(el('div',{style:'margin-top:8px;font-weight:600;font-size:14px;'}, resultText));
