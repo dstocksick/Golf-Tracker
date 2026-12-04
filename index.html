@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
+<meta name="app-version" content="e841545d41">
 <title>FlagstickIQ</title>
 <meta name="apple-mobile-web-app-title" content="FlagstickIQ">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
@@ -216,13 +217,14 @@ body.scoring main{padding-top:10px;}
 <nav class="tabs" id="tabs"></nav>
 <div class="wrap"><main id="app"></main></div>
 
-<script src="functions/golf-math.js"></script>
-<script src="js/core.js"></script>
-<script src="js/account.js"></script>
-<script src="js/group.js"></script>
-<script src="js/events.js"></script>
-<script src="js/score.js"></script>
-<script src="js/hole.js"></script>
+<script src="functions/golf-math.js?v=e841545d41"></script>
+<script src="js/core.js?v=e841545d41"></script>
+<script src="js/account.js?v=e841545d41"></script>
+<script src="js/group.js?v=e841545d41"></script>
+<script src="js/events.js?v=e841545d41"></script>
+<script src="js/score.js?v=e841545d41"></script>
+<script src="js/hole.js?v=e841545d41"></script>
+<script src="js/update.js?v=e841545d41"></script>
 <script>
 /* ---------- courses (linked to rounds by name, so past rounds pick up card info added later) ---------- */
 function courseKey(name){ return String(name||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,''); }

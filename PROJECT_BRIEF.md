@@ -24,6 +24,8 @@ Built 2026-12-02 and **live on `master` since 2026-12-03**. This section describ
 | `js/events.js` | Events (players, guests, invite codes), standings, settle up, player picker |
 | `js/score.js` | Home, Start Round, photo reading for one card, My stats |
 | `js/hole.js` | Hole-by-hole screens (one player, or two to four) and the player chooser |
+| `js/update.js` | New version notice: compares the page's version with `version.json` on opening and on return, and offers to reload |
+| `scripts/stamp-version.js` | Writes the version into `index.html` and `version.json`; run before committing app changes |
 | `functions/golf-math.js` | Scoring and money rules, shared by the browser and the server |
 | `functions/api.js` | Joining by code, group and event membership, guest claims, remove me from a round, account deletion, photo daily limit |
 | `functions/visibility.js` | Works out who can see each round, event and player (`viewerIds`), run by Firestore triggers in `index.js` and by `api.js` |
