@@ -1851,7 +1851,8 @@ function renderPlayerRound(app){
   const par = roundPar(round);
 
   const card = el('div',{class:'card'});
-  card.appendChild(el('button',{class:'link-btn',style:'margin-bottom:6px;',onclick:()=>go('history')},'‹ History'));
+  const toSummary = route.params.from==='round-summary';
+  card.appendChild(el('button',{class:'link-btn',style:'margin-bottom:6px;',onclick:()=>toSummary ? go('round-summary',{id:round.id}) : go('history')}, toSummary ? '‹ Round' : '‹ History'));
   card.appendChild(el('h3',{style:'margin:0;'}, nameOf(round,pid)));
   card.appendChild(el('div',{class:'muted',style:'margin-bottom:6px;'}, round.course ? `${round.date} — ${round.course}` : round.date));
   const courseInfo = courseSummaryText(courseForRound(round));
@@ -1933,7 +1934,11 @@ function renderRoundSummary(app){
   round.playerIds.slice().sort((a,b)=> (scoreOf(round,a).gross||999)-(scoreOf(round,b).gross||999)).forEach(pid=>{
     const tp = fullToPar(pid);
     const raw = (round.scores||{})[pid] || {};
-    scoreTable.appendChild(el('tr',{},[el('td',{},nameOf(round,pid)), el('td',{}, raw.former ? '–' : String(scoreOf(round,pid).gross)), ...(showToPar ? [el('td',{}, tp===null ? '–' : toParText(tp))] : []), el('td',{}, raw.former || raw.noDots || (round.noDots||[]).includes(pid) ? '–' : String(raw.dots||0))]));
+    // With hole scores, tapping anywhere on the row opens that scorecard.
+    const hasCard = Array.isArray(raw.holes);
+    const nameCell = hasCard ? el('button',{class:'link-btn',style:'font-size:inherit;text-align:left;'}, nameOf(round,pid)+' ›') : nameOf(round,pid);
+    const rowAttrs = hasCard ? {style:'cursor:pointer;', onclick:()=>go('player-round',{id:round.id, pid, from:'round-summary'})} : {};
+    scoreTable.appendChild(el('tr',rowAttrs,[el('td',{},nameCell), el('td',{}, raw.former ? '–' : String(scoreOf(round,pid).gross)), ...(showToPar ? [el('td',{}, tp===null ? '–' : toParText(tp))] : []), el('td',{}, raw.former || raw.noDots || (round.noDots||[]).includes(pid) ? '–' : String(raw.dots||0))]));
   });
   head.appendChild(scoreTable);
   app.appendChild(head);
