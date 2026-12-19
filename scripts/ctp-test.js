@@ -88,6 +88,41 @@ const tests = {
     assert.deepEqual(gm.ctpDotsOf(r), {});
     assert.equal(gm.totalDotsOf(r, "u2"), 4);
   },
+  "stoppedAfterOf and playsHole": () => {
+    const r = round({}, {u1: {stoppedAfter: 11}});
+    assert.equal(gm.stoppedAfterOf(r, "u1"), 11);
+    assert.equal(gm.stoppedAfterOf(r, "u2"), null);
+    assert.equal(gm.playsHole(r, "u1", 11), true);
+    assert.equal(gm.playsHole(r, "u1", 12), false);
+    assert.equal(gm.playsHole(r, "u2", 18), true);
+  },
+  "a stopped player is out of the dot game": () => {
+    const r = round({}, {u1: {dots: 5, stoppedAfter: 11}, u2: {dots: 2}});
+    const dots = gm.computeDots(r);
+    assert.equal(dots.totals.u1, undefined);
+    assert.equal(dots.totals.u2, 2);
+    assert.ok(!dots.settlements.some((s) => s.owes === "u1" || s.owed === "u1"));
+  },
+  "a stopped player's closest to pin still wins the greenie": () => {
+    const r = round({teeOrder: [2, 1]}, {u1: {ctpHoles: [4], stoppedAfter: 11}, u3: {ctpHoles: [4]}});
+    assert.equal(gm.closestOn(r, 4), "u1");
+    assert.deepEqual(gm.greeniesOf(r), {u1: 1});
+  },
+  "teammates carry the team after a stop": () => {
+    const r = round({}, {u1: {holes: [...Array(11).fill(3), ...Array(7).fill(0)], stoppedAfter: 11}});
+    const res = gm.computeTeamResults(r);
+    assert.equal(res.complete, true);
+    assert.equal(res.teams.find((t) => t.num === 1).total, 11 * 3 + 7 * 4);
+  },
+  "alone on a team, holes after the stop drop out": () => {
+    const r = {type: "team", playerIds: ["u1", "u3"], scores: {
+      u1: {team: 1, holes: [...Array(11).fill(4), ...Array(7).fill(0)], stoppedAfter: 11},
+      u3: {team: 2, holes: Array(18).fill(4)},
+    }};
+    const res = gm.computeTeamResults(r);
+    assert.equal(res.knownHolesCount, 11);
+    assert.equal(res.complete, false);
+  },
 };
 
 let failed = 0;

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
-<meta name="app-version" content="8d62719d7e">
+<meta name="app-version" content="95cc024783">
 <title>FlagstickIQ</title>
 <meta name="apple-mobile-web-app-title" content="FlagstickIQ">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
@@ -183,6 +183,11 @@ body.scoring main{padding-top:10px;}
 .ctp-btn{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:44px;min-height:44px;padding:0 10px;border:2px solid var(--line);border-radius:999px;background:var(--card);color:var(--fairway);font:inherit;font-size:14px;font-weight:700;cursor:pointer;touch-action:manipulation;}
 .ctp-btn.on{background:var(--fairway);border-color:var(--fairway);color:var(--card);}
 .ctp-btn svg{width:20px;height:20px;}
+.name-btn{display:inline-flex;align-items:center;gap:4px;min-height:44px;margin:-8px 0;padding:0;border:none;background:none;color:inherit;font:inherit;font-weight:700;line-height:1.15;cursor:pointer;text-align:left;max-width:100%;}
+.name-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.name-caret{flex:none;color:var(--fairway);font-size:.8em;}
+.stopped-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px 8px 14px;background:transparent;border:1px dashed var(--line);box-shadow:none;}
+.stop-warning{margin-top:8px;padding:10px 12px;border:1px solid #9A4A06;border-radius:12px;background:#FDF0E1;color:#5E2E04;font-size:14px;line-height:1.4;}
 .drawer-back{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:50;display:flex;justify-content:flex-end;}
 .drawer{width:min(88%,360px);height:100%;overflow-y:auto;background:#fff;color:var(--ink);padding:16px 14px;box-sizing:border-box;box-shadow:-4px 0 18px rgba(0,0,0,.2);}
 .drawer.slide{animation:drawer-in .2s ease-out;}
@@ -220,14 +225,14 @@ body.scoring main{padding-top:10px;}
 <nav class="tabs" id="tabs"></nav>
 <div class="wrap"><main id="app"></main></div>
 
-<script src="functions/golf-math.js?v=8d62719d7e"></script>
-<script src="js/core.js?v=8d62719d7e"></script>
-<script src="js/account.js?v=8d62719d7e"></script>
-<script src="js/group.js?v=8d62719d7e"></script>
-<script src="js/events.js?v=8d62719d7e"></script>
-<script src="js/score.js?v=8d62719d7e"></script>
-<script src="js/hole.js?v=8d62719d7e"></script>
-<script src="js/update.js?v=8d62719d7e"></script>
+<script src="functions/golf-math.js?v=95cc024783"></script>
+<script src="js/core.js?v=95cc024783"></script>
+<script src="js/account.js?v=95cc024783"></script>
+<script src="js/group.js?v=95cc024783"></script>
+<script src="js/events.js?v=95cc024783"></script>
+<script src="js/score.js?v=95cc024783"></script>
+<script src="js/hole.js?v=95cc024783"></script>
+<script src="js/update.js?v=95cc024783"></script>
 <script>
 /* ---------- courses (linked to rounds by name, so past rounds pick up card info added later) ---------- */
 function courseKey(name){ return String(name||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,''); }
@@ -1127,7 +1132,10 @@ function renderEditRound(app){
 
     card.appendChild(rowEl);
     if(dotsOn && st.selected.has(p.id)){
-      card.appendChild(checkRow('Not betting on dots', !!entry.noDots, v=>{ st.entries[p.id] = {...st.entries[p.id], noDots:v}; }));
+      const stopped = stoppedAfterOf(target, p.id);
+      if(stopped!==null) card.appendChild(el('div',{class:'small-note',style:'margin:4px 0;'},
+        `Stopped scoring after hole ${stopped}, so out of the dot game.`));
+      else card.appendChild(checkRow('Not betting on dots', !!entry.noDots, v=>{ st.entries[p.id] = {...st.entries[p.id], noDots:v}; }));
     }
 
     if(st.holeEdit && st.holeEdit.pid===p.id && st.selected.has(p.id)){
@@ -1488,7 +1496,7 @@ function renderLiveLeaderboard(app){
       const holes = Array.isArray(s.holes) ? s.holes : [];
       const played = holes.filter(h=>h>0);
       return { pid, team: s.team, holesPlayed: played.length, total: played.reduce((a,b)=>a+b,0), toPar: holesToPar(holes, livePar),
-        dots: s.noDots || (round.noDots||[]).includes(pid) ? null : totalDotsOf(round, pid) };
+        dots: s.noDots || (round.noDots||[]).includes(pid) || stoppedAfterOf(round, pid)!==null ? null : totalDotsOf(round, pid) };
     }).sort((a,b)=>{
       if(livePar){
         if(a.toPar===null || b.toPar===null) return (a.toPar===null) - (b.toPar===null);
@@ -2018,7 +2026,7 @@ function renderRoundSummary(app){
     const hasCard = Array.isArray(raw.holes);
     const nameCell = hasCard ? el('button',{class:'link-btn',style:'font-size:inherit;text-align:left;'}, nameOf(round,pid)+' ›') : nameOf(round,pid);
     const rowAttrs = hasCard ? {style:'cursor:pointer;', onclick:()=>go('player-round',{id:round.id, pid, from:'round-summary'})} : {};
-    scoreTable.appendChild(el('tr',rowAttrs,[el('td',{},nameCell), el('td',{}, raw.former ? '–' : String(scoreOf(round,pid).gross)), ...(showToPar ? [el('td',{}, tp===null ? '–' : toParText(tp))] : []), el('td',{}, raw.former || raw.noDots || (round.noDots||[]).includes(pid) ? '–' : String(totalDotsOf(round, pid)))]));
+    scoreTable.appendChild(el('tr',rowAttrs,[el('td',{},nameCell), el('td',{}, raw.former ? '–' : String(scoreOf(round,pid).gross)), ...(showToPar ? [el('td',{}, tp===null ? '–' : toParText(tp))] : []), el('td',{}, raw.former || raw.noDots || (round.noDots||[]).includes(pid) || stoppedAfterOf(round, pid)!==null ? '–' : String(totalDotsOf(round, pid)))]));
   });
   head.appendChild(scoreTable);
   app.appendChild(head);

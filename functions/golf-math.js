@@ -24,12 +24,30 @@
 
   // Pairwise settlement of the difference in dots between every pair of players
   // who are in the dots game.
+  // The last hole that counts for a player who stopped scoring (an injury,
+  // say), or null if they're still playing. 0 means they stopped before
+  // hole 1. FlagstickIQ-Mobile reads the same field: PlayerScore.stoppedAfter.
+  function stoppedAfterOf(round, pid) {
+    const raw = ((round.scores || {})[pid] || {}).stoppedAfter;
+    return Number.isInteger(raw) && raw >= 0 && raw <= 18 ? raw : null;
+  }
+
+  // Whether a player's score on hole (1 to 18) is still wanted.
+  function playsHole(round, pid, hole) {
+    const last = stoppedAfterOf(round, pid);
+    return last === null || hole <= last;
+  }
+
   function computeDots(round) {
     const money = moneyOf(round);
     const totals = {};
     const out = round.noDots || [];
+    // Out of the dot game: anyone on the round's noDots list, anyone whose
+    // card says noDots, and anyone who stopped scoring (their dots are void).
     const ids = money.dotsOn ?
-      (round.playerIds || []).filter((pid) => !out.includes(pid) && !((round.scores || {})[pid] || {}).noDots) :
+      (round.playerIds || []).filter((pid) => !out.includes(pid) &&
+        !((round.scores || {})[pid] || {}).noDots &&
+        stoppedAfterOf(round, pid) === null) :
       [];
     // Recorded dots plus closest-to-pin dots, worked out once for everyone.
     const ctp = ctpDotsOf(round);
@@ -394,5 +412,6 @@
     handicapIndex, DEFAULT_MONEY, moneyOf, computeDots, computeTeamResults, computeBets, snapshotResults, anonymizeRound,
     MAX_TEAMS, ctpHolesOf, teamsInUse, teeOffOrder, closestOn, closestByHole, hasClaims, greeniesOf,
     ctpDotsOf, totalDotsOf,
+    stoppedAfterOf, playsHole,
   };
 }));

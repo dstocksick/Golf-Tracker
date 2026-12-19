@@ -1,10 +1,12 @@
-/* ---------- hole-by-hole scoring: one player, or a group of two to four ----------
+/* ---------- hole-by-hole scoring: one player, or a group of two to five ----------
    route: score {id, pid} or {id, pids:[...]} */
 const SCORE_NAMES = {'-3':'Albatross', '-2':'Eagle', '-1':'Birdie', '0':'Par', '1':'Bogey', '2':'Double bogey', '3':'Triple bogey'};
 const GROUP_SIZES = {
   2: {btn:88, sign:52, score:104, dot:52, name:24, gap:18},
   3: {btn:72, sign:44, score:80, dot:46, name:21, gap:10},
-  4: {btn:50, sign:36, score:48, dot:40, name:18, gap:4}
+  4: {btn:50, sign:36, score:48, dot:40, name:18, gap:4},
+  // Five keeps the four-player card size; the page scrolls to the fifth.
+  5: {btn:50, sign:36, score:48, dot:40, name:18, gap:4}
 };
 const ARROWS = {
   left:'<path d="M20 12H5M11 6l-6 6 6 6"/>', right:'<path d="M4 12h15M13 6l6 6-6 6"/>',
@@ -75,7 +77,7 @@ function renderScore(app){
     const next = holes[h] ? holes[h]+delta : start+delta;
     save(pid, {holes: withAt(holes, h, Math.max(1, Math.min(15, next)))});
   };
-  const goHole = i=>{ st.hole = i; render(); window.scrollTo(0,0); };
+  const goHole = i=>{ st.hole = i; st.stopFor = null; render(); window.scrollTo(0,0); };
   const leave = ()=>{
     if(round.complete===false) return go(personal ? 'home' : 'live', personal ? {} : {id:round.id});
     if(solo) return go('player-round',{id:round.id, pid:pids[0]});
@@ -84,7 +86,7 @@ function renderScore(app){
   // Moving on records par for anyone whose score was left untouched.
   const advance = async()=>{
     const fields = {};
-    pids.filter(pid=>personal || canScore(round,pid)).forEach(pid=>{
+    pids.filter(pid=>(personal || canScore(round,pid)) && !pastStop(pid, h)).forEach(pid=>{
       const holes = holesFor(pid);
       if(!holes[h]) Object.assign(fields, fieldsFor(pid, {holes: withAt(holes, h, start)}));
       // Only the one-player screen records putts.
@@ -102,7 +104,7 @@ function renderScore(app){
   // Closest to pin: a flag on par 3s for each player on a team, while the round
   // is live. Each team has one claim per hole, so claiming clears a teammate's
   // claim on this hole among the cards on this screen.
-  const ctpButton = (pid, compact)=>{
+  const ctpButton = pid=>{
     const s = scoreFor(pid);
     if(personal || round.complete!==false || !par || par[h]!==3 || !s.team || !canScore(round,pid)) return null;
     const hole = h+1;
@@ -118,10 +120,79 @@ function renderScore(app){
             fields[`scores.${other}.ctpHoles`] = theirs.filter(x=>x!==hole);
         });
         updateRoundFields(round.id, fields);
-      }}, [symbol('flag'), compact ? null : 'CTP']);
+      }}, symbol('flag'));
   };
 
-  const screen = el('div',{class:'score-screen'+(pids.length===4 ? ' compact' : '')+(solo ? ' solo' : '')});
+  // Stopping scoring for an injured player. scores.<pid>.stoppedAfter is the
+  // last hole that counts: later holes stay blank and the player is out of
+  // the dot game. The same field as FlagstickIQ-Mobile's PlayerScore.
+  const liveTeam = !personal && round.complete===false;
+  const pastStop = (pid, i)=> !playsHole(round, pid, i+1); // i: 0 for hole 1
+  const lastScored = pid=>{
+    const holes = holesFor(pid);
+    for(let i=17; i>=0; i--) if(holes[i]>0) return i+1;
+    return 0;
+  };
+  // Nobody else on their team is still scoring.
+  const aloneOnTeam = pid=>{
+    const team = scoreFor(pid).team;
+    return !!team && !(round.playerIds||[]).some(other=>
+      other!==pid && scoreFor(other).team===team && stoppedAfterOf(round, other)===null);
+  };
+  const canStop = pid=> liveTeam && canScore(round, pid) && stoppedAfterOf(round, pid)===null;
+  const stopLabel = after=> after ? `Stopped after ${after}` : 'Stopped before hole 1';
+
+  // The name, as a button that opens the stop panel when stopping is allowed.
+  const nameEl = (pid, fontSize)=> canStop(pid)
+    ? el('button',{class:'name-btn',style:`font-size:${fontSize}px;`,'aria-expanded':String(st.stopFor===pid),
+        'aria-label':'Options for '+nameOf(round,pid),
+        onclick:()=>{ st.stopFor = st.stopFor===pid ? null : pid; render(); }},
+        [el('span',{class:'name-text'}, nameOf(round,pid)), el('span',{class:'name-caret','aria-hidden':'true'},'▾')])
+    : el('div',{style:`font-size:${fontSize}px;font-weight:700;line-height:1.15;`}, nameOf(round,pid));
+
+  const stopPanel = pid=>{
+    const after = lastScored(pid);
+    const name = nameOf(round, pid);
+    const team = scoreFor(pid).team;
+    return el('div',{class:'score-card',role:'group','aria-label':'Stop scoring for '+name},[
+      el('div',{style:'font-weight:700;font-size:18px;'}, `Stop scoring for ${name}?`),
+      el('ul',{style:'margin:8px 0;padding-left:20px;font-size:15px;line-height:1.4;'},[
+        el('li',{}, after
+          ? `Scores through hole ${after} still count for the team score, closest to pin and greenies.`
+          : 'No holes have a score yet, so nothing counts for the team.'),
+        el('li',{}, `${name} is out of the dot game for this round. None of their dots are paid or owed.`),
+        el('li',{}, 'You can undo this until the round is complete.')
+      ]),
+      aloneOnTeam(pid) && after<18 ? el('div',{class:'stop-warning',role:'note'},
+        `${name} is the only player on Team ${team}. Team ${team} has no score after hole ${after}, `
+        + `so holes ${after+1} to 18 won't count in the team results for anyone.`) : null,
+      el('div',{style:'display:flex;gap:10px;margin-top:10px;'},[
+        el('button',{class:'btn danger',style:'flex:1;min-height:44px;',onclick:async()=>{
+          if(await updateRoundFields(round.id, {[`scores.${pid}.stoppedAfter`]: after})){ st.stopFor = null; render(); }
+        }}, after ? `Stop scoring after hole ${after}` : 'Stop scoring now'),
+        el('button',{class:'btn ghost',style:'flex:1;min-height:44px;',onclick:()=>{ st.stopFor = null; render(); }},'Cancel')
+      ])
+    ]);
+  };
+
+  // A player who has stopped, on a hole after the stop.
+  const stoppedRow = pid=>{
+    const after = stoppedAfterOf(round, pid);
+    const holes = holesFor(pid);
+    const toPar = par ? holesToPar(holes, par) : null;
+    const score = after ? `${sumArr(holes)}${toPar!==null ? ' ('+toParText(toPar)+')' : ''}` : 'no holes';
+    return el('div',{class:'score-card stopped-row'},[
+      el('div',{style:'min-width:0;'},[
+        el('div',{style:'font-weight:700;font-size:17px;'}, nameOf(round,pid)),
+        el('div',{style:'font-size:13px;opacity:.8;'}, `${stopLabel(after)} · ${score} · out of dots`)
+      ]),
+      liveTeam && canScore(round,pid) ? el('button',{class:'btn ghost',style:'min-height:44px;padding:0 18px;',
+        'aria-label':'Undo stop scoring for '+nameOf(round,pid),
+        onclick:()=>updateRoundFields(round.id, {[`scores.${pid}.stoppedAfter`]: firebase.firestore.FieldValue.delete()})},'Undo') : null
+    ]);
+  };
+
+  const screen = el('div',{class:'score-screen'+(pids.length>=4 ? ' compact' : '')+(solo ? ' solo' : '')});
   const below = el('div',{});
   const live = !personal && round.complete===false;
   const top = el('div',{class:'score-top'},[
@@ -148,7 +219,9 @@ function renderScore(app){
   const signButton = (pid, delta, size, sign)=> el('button',{class:'sign-btn'+(delta>0 ? ' plus' : ''), style:`width:${solo ? size : 96}px;height:${size}px;font-size:${sign}px;`,
     'aria-label': `${nameOf(round,pid)}: one stroke ${delta>0 ? 'more' : 'less'}`, onclick:()=>strokes(pid, delta)}, delta>0 ? '+' : '−');
 
-  if(solo){
+  if(solo && pastStop(pids[0], h)){
+    screen.appendChild(stoppedRow(pids[0]));
+  } else if(solo){
     const pid = pids[0];
     const s = scoreFor(pid);
     const holes = holesFor(pid);
@@ -157,9 +230,13 @@ function renderScore(app){
         el('span',{class:'score-label'},'HOLE'),
         el('span',{class:'display',style:'font-size:44px;line-height:1;font-weight:700;color:var(--fairway);'}, String(h+1))
       ]),
-      el('div',{style:'text-align:right;min-width:0;'},[
-        el('div',{style:'font-size:15px;font-weight:600;'}, holeInfo),
-        el('div',{class:'score-sub',style:'text-align:right;font-size:13px;'}, `${nameOf(round,pid)} · ${totals(pid).text}`)
+      // The closest-to-pin flag sits left of the name, as on the group cards and the phone.
+      el('div',{style:'display:flex;align-items:center;gap:10px;min-width:0;'},[
+        ctpButton(pid),
+        el('div',{style:'text-align:right;min-width:0;'},[
+          el('div',{style:'font-size:15px;font-weight:600;'}, holeInfo),
+          el('div',{class:'score-sub',style:'text-align:right;font-size:13px;'}, `${nameOf(round,pid)} · ${totals(pid).text}`)
+        ])
       ])
     ]));
     screen.appendChild(el('div',{class:'score-card row',style:'padding:10px 16px;'},[
@@ -175,10 +252,6 @@ function renderScore(app){
     screen.appendChild(el('div',{class:'score-card row',style:'padding:8px 16px;'},[
       el('span',{class:'score-label'},'DOTS · AUTO'),
       dotRow(pid, 44, true)
-    ]));
-    const soloCtp = ctpButton(pid, false);
-    if(soloCtp) screen.appendChild(el('div',{class:'score-card row',style:'padding:8px 16px;'},[
-      el('span',{class:'score-label'},'CLOSEST TO PIN'), soloCtp
     ]));
 
     const fairway = holeList(s, 'fairway'), green = holeList(s, 'green'), putts = holeList(s, 'putts'), penalty = holeList(s, 'penalty');
@@ -228,6 +301,9 @@ function renderScore(app){
       below.appendChild(field('Team', selectOf([['','No team'], ...Array.from({length:Math.max(teamChoices(teams, s.team),2)},(_,i)=>[i+1,'Team '+(i+1)])], s.team||'',
         v=>save(pid, {team: Number(v) || firebase.firestore.FieldValue.delete()}))));
     }
+    if(canStop(pid)) below.appendChild(st.stopFor===pid ? stopPanel(pid)
+      : el('button',{class:'btn ghost',style:'width:100%;min-height:44px;',onclick:()=>{ st.stopFor = pid; render(); }},
+          `Stop scoring for ${nameOf(round,pid)}…`));
     if(personal) renderPersonalPhoto(below, st, round, pid, holes, changes=>save(pid, changes));
     if(personal && round.complete===false){
       const played = totals(pid).played;
@@ -245,16 +321,21 @@ function renderScore(app){
       ]),
       el('div',{style:'font-size:16px;font-weight:600;text-align:right;'}, holeInfo)
     ]));
-    pids.forEach(pid=>{
+    // Players still scoring this hole get a card; anyone who stopped before
+    // it gets a slim row underneath.
+    pids.filter(pid=>!pastStop(pid, h)).forEach(pid=>{
       const holes = holesFor(pid);
       const dotTotal = totalDotsOf(round, pid);
-      screen.appendChild(el('div',{class:'score-card',style:`padding:${pids.length===4 ? 6 : 10}px 14px;display:flex;flex-direction:column;gap:${size.gap}px;`},[
-        el('div',{class:'row'},[
-          el('div',{style:'min-width:0;'},[
-            el('div',{style:`font-size:${size.name}px;font-weight:700;line-height:1.15;`}, nameOf(round,pid)),
-            el('div',{style:'font-size:13px;font-weight:600;opacity:.7;'}, totals(pid).text + (dotTotal ? ` · ${dotTotal} dots` : ''))
+      const dotText = stoppedAfterOf(round, pid)!==null ? ' · out of dots' : (dotTotal ? ` · ${dotTotal} dots` : '');
+      screen.appendChild(el('div',{class:'score-card',style:`padding:${pids.length>=4 ? 6 : 10}px 14px;display:flex;flex-direction:column;gap:${size.gap}px;`},[
+        // Flag, then name and total, then dots: the same order as the phone's card.
+        el('div',{class:'row',style:'gap:10px;'},[
+          ctpButton(pid),
+          el('div',{style:'flex:1;min-width:0;'},[
+            nameEl(pid, size.name),
+            el('div',{style:'font-size:13px;font-weight:600;opacity:.7;'}, totals(pid).text + dotText)
           ]),
-          el('div',{style:'display:flex;align-items:center;gap:8px;'},[ctpButton(pid, true), dotRow(pid, size.dot)])
+          dotRow(pid, size.dot)
         ]),
         el('div',{class:'row'},[
           signButton(pid, -1, size.btn, size.sign),
@@ -265,11 +346,13 @@ function renderScore(app){
           signButton(pid, 1, size.btn, size.sign)
         ])
       ]));
+      if(st.stopFor===pid) screen.appendChild(stopPanel(pid));
     });
+    pids.filter(pid=>pastStop(pid, h)).forEach(pid=>screen.appendChild(stoppedRow(pid)));
   }
 
   const strip = el('div',{class:'hole-strip'}, Array.from({length:18}, (_,i)=>{
-    const done = pids.every(pid=>holesFor(pid)[i]>0);
+    const done = pids.every(pid=>holesFor(pid)[i]>0 || pastStop(pid, i));
     return el('button',{class:'strip-chip'+(i===h ? ' on' : (done ? ' done' : '')),'aria-label':'Hole '+(i+1),onclick:()=>goHole(i)},
       solo ? [el('span',{style:'font-size:11px;font-weight:600;opacity:.7;'}, String(i+1)), el('span',{style:'font-size:17px;font-weight:700;'}, holesFor(pids[0])[i] ? String(holesFor(pids[0])[i]) : '·')]
            : [el('span',{style:'font-size:16px;font-weight:700;'}, String(i+1))]);
@@ -296,7 +379,9 @@ function renderBoardDrawer(app, st, round, par){
     const s = (round.scores||{})[pid] || {};
     const holes = eighteenHoles(s.holes);
     const thru = holes.filter(v=>v>0).length;
-    return {pid, team:s.team, thru, total:sumArr(holes), toPar: par && thru ? holesToPar(holes, par) : null, dots: totalDotsOf(round, pid)};
+    const stopped = stoppedAfterOf(round, pid)!==null;
+    return {pid, team:s.team, thru, stopped, total:sumArr(holes), toPar: par && thru ? holesToPar(holes, par) : null,
+      dots: stopped ? null : totalDotsOf(round, pid)};
   }).sort((a,b)=> (!a.thru)-(!b.thru) || (par ? a.toPar-b.toPar : b.thru-a.thru || a.total-b.total) || b.thru-a.thru);
 
   const panel = el('div',{class:'drawer'+(st.slide ? ' slide' : ''),role:'dialog','aria-label':'Leaderboard',onclick:e=>e.stopPropagation()});
@@ -325,17 +410,17 @@ function renderBoardDrawer(app, st, round, par){
 
   const table = el('table',{class:'results'},[el('tr',{},[el('th',{},'Player'), el('th',{},'Thru'), el('th',{},'Total'), par ? el('th',{},'To par') : null, el('th',{},'Dots')])]);
   rows.forEach(r=>table.appendChild(el('tr',{},[
-    el('td',{style:'font-weight:'+(r.pid===myPidIn(round) ? 800 : 600)+';'}, nameOf(round,r.pid) + (r.team ? ' · T'+r.team : '')),
+    el('td',{style:'font-weight:'+(r.pid===myPidIn(round) ? 800 : 600)+';'}, nameOf(round,r.pid) + (r.team ? ' · T'+r.team : '') + (r.stopped ? ' · stopped' : '')),
     el('td',{}, r.thru ? String(r.thru) : '–'),
     el('td',{}, r.thru ? String(r.total) : '–'),
     par ? el('td',{style:'font-weight:700;'}, r.toPar===null ? '–' : toParText(r.toPar)) : null,
-    el('td',{}, r.thru || r.dots ? String(r.dots) : '–')
+    el('td',{}, r.dots===null ? '–' : (r.thru || r.dots ? String(r.dots) : '–'))
   ])));
   panel.appendChild(table);
   app.appendChild(el('div',{class:'drawer-back',onclick:close}, panel));
 }
 
-// Chooses up to four players to score together.
+// Chooses up to five players to score together.
 function renderScorePicker(app, round){
   const st = formState('__scorePickState', ()=>({}));
   if(st.id!==round.id){ const mine = myPidIn(round); st.id = round.id; st.picked = new Set(players.some(p=>p.id===mine) ? [mine] : []); st.open = false; }
@@ -354,7 +439,7 @@ function renderScorePicker(app, round){
     render();
   }}, last.length ? 'Change who I am scoring' : 'Score hole by hole'));
   if(st.open){
-    card.appendChild(el('div',{class:'small-note',style:'margin:10px 0 4px;'},'Choose yourself, or up to four players whose cards you are keeping.'));
+    card.appendChild(el('div',{class:'small-note',style:'margin:10px 0 4px;'},'Choose yourself, or up to five players whose cards you are keeping.'));
     const ids = round.playerIds||[];
     const list = ids.length ? ids.map(pid=>({id:pid, name:nameOf(round,pid)})) : [];
     const mine = myPidIn(round);
@@ -363,7 +448,7 @@ function renderScorePicker(app, round){
     list.sort((a,b)=>a.name.localeCompare(b.name)).forEach(p=>{
       const own = p.id!==mine && (round.ownCard||[]).includes(p.id);
       card.appendChild(checkRow(p.name + (own ? ' · keeping own card' : ''), st.picked.has(p.id), v=>{ if(v) st.picked.add(p.id); else st.picked.delete(p.id); render(); },
-        !canScore(round,p.id) || (!st.picked.has(p.id) && st.picked.size>=4)));
+        !canScore(round,p.id) || (!st.picked.has(p.id) && st.picked.size>=5)));
     });
     card.appendChild(el('button',{class:'btn',style:'width:100%;margin-top:8px;',disabled:!st.picked.size,onclick:async()=>{
       const pids = list.filter(p=>st.picked.has(p.id)).map(p=>p.id);

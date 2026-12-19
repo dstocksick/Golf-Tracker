@@ -124,7 +124,7 @@ Finished round = `complete !== false` (old rounds have `complete: true`). `curre
 7. **Payouts are rounded to the nearest quarter and always sum exactly to the pot.** Refunds and greenies are already quarter multiples; only the skin split is rounded, using the largest-remainder method (extra or missing quarters go to whoever rounded furthest from their exact share).
 8. A player with no team still pays in and can collect greenies but gets no refund or skins.
 
-**Closest to pin** (`closestOn`, the same rule as FlagstickIQ-Mobile). On a par 3 of a live team round, the scoring screen shows a flag per player on a team; tapping it claims the hole (`scores.<pid>.ctpHoles`), and claiming clears a teammate's claim on that hole among the cards on that screen. Each team claims a hole with at most one player. When several teams claim, the claim from the team that tees off **latest** wins. Teams missing from `teeOrder` count after it, lowest number first. **Greenies** (`greeniesOf`) are one per hole won when the round has any claims; otherwise the counts typed in the results editor, so older rounds pay as before. Finished rounds keep their saved results. **Dots:** each closest-to-pin win adds one dot (`ctpDotsOf`, `totalDotsOf`). `computeDots` and every dot total on screen use it; the results editor still holds tapped dots only. Nothing extra is stored, so a later team's claim can still move the dot. Checks: `node scripts/ctp-test.js`.
+**Closest to pin** (`closestOn`, the same rule as FlagstickIQ-Mobile). On a par 3 of a live team round, the scoring screen shows a flag per player on a team, left of their name as on the phone; tapping it claims the hole (`scores.<pid>.ctpHoles`), and claiming clears a teammate's claim on that hole among the cards on that screen. Each team claims a hole with at most one player. When several teams claim, the claim from the team that tees off **latest** wins. Teams missing from `teeOrder` count after it, lowest number first. **Greenies** (`greeniesOf`) are one per hole won when the round has any claims; otherwise the counts typed in the results editor, so older rounds pay as before. Finished rounds keep their saved results. **Dots:** each closest-to-pin win adds one dot (`ctpDotsOf`, `totalDotsOf`). `computeDots` and every dot total on screen use it; the results editor still holds tapped dots only. Nothing extra is stored, so a later team's claim can still move the dot. Checks: `node scripts/ctp-test.js`.
 
 **Dot payouts** (Round Summary, separate): pairwise $0.25 per dot of difference between every pair of players, fully settled, grouped by player from most dots to fewest.
 
@@ -134,8 +134,11 @@ Finished round = `complete !== false` (old rounds have `complete: true`). `curre
 { date, course, playerIds: [pid], roundPlayers: [{id, name}], complete: bool,
   teeOrder?: [team numbers, first to tee off first],
   scores: { [pid]: { gross, dots, greenies, holes?: [18 numbers], team?: 1-4,
-                     ctpHoles?: [hole numbers this player claims closest to pin] } } }
+                     ctpHoles?: [hole numbers this player claims closest to pin],
+                     stoppedAfter?: 0-18 } } }
 ```
+
+**Stopped players:** `scores.<id>.stoppedAfter` (0–18) is the last hole that counts for a player who stopped scoring (an injury). Later holes stay blank, team results use their holes up to it, and `computeDots` leaves them out. Groups can be up to five. On the scoring screen, a live team round's player name has a ▾ that opens Stop scoring; later holes show a slim row with Undo (`stoppedAfterOf`, `playsHole`).
 
 **`courses` documents** — id is `courseKey(name)` (lowercase, non-alphanumerics → `-`, e.g. `old-kinderhook`):
 

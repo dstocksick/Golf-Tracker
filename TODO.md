@@ -10,7 +10,8 @@ Running list of open questions and actions. Add items as they come up; move fini
 - **Handicaps on the Group page?**
 
 ## Actions
-- **Tee-off order, closest to pin and closest-to-pin dots (Milestone 7; on `experiment`, not committed):** try it in the browser at 375px and against FlagstickIQ-Mobile on the emulators (milestone doc, Step 8), then commit, release and deploy functions. Move to Done once tried.
+- **Tee-off order, closest to pin and closest-to-pin dots (Milestone 7; committed on `experiment`):** try it in the browser at 375px and against FlagstickIQ-Mobile on the emulators, then release and deploy functions. Move to Done once tried.
+- **Groups of five and Stop scoring (Milestone 8; on `experiment`, not committed):** try it on the emulators (milestone doc, Step 9), including 375px with five cards and the stop panel. Deploy web and functions before the phone build is used on a real round.
 - **Try on the live site:** the Send invite button on your phone, and joining from the link.
 - **Groups page, step 2:** search and pending invites, after step 1 is approved.
 - **Refilling the test copy:** `scripts/seed.js` no longer works now that live data is locked. Replace it with one that copies through the read-only access (done by hand 2026-12-03). Also export the test data after changes (`firebase emulators:export .emulator-data --project demo-golf --force`), since an unclean stop loses them.
