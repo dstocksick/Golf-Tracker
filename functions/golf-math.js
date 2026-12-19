@@ -31,8 +31,10 @@
     const ids = money.dotsOn ?
       (round.playerIds || []).filter((pid) => !out.includes(pid) && !((round.scores || {})[pid] || {}).noDots) :
       [];
+    // Recorded dots plus closest-to-pin dots, worked out once for everyone.
+    const ctp = ctpDotsOf(round);
     ids.forEach((pid) => {
-      totals[pid] = Number(((round.scores || {})[pid] || {}).dots) || 0;
+      totals[pid] = (Number(((round.scores || {})[pid] || {}).dots) || 0) + (ctp[pid] || 0);
     });
     const settlements = [];
     for (let i = 0; i < ids.length; i++) {
@@ -112,6 +114,98 @@
     return {status: "ok", teams, tiedHoles, noTeam, knownHolesCount: knownHoles.length, complete: knownHoles.length === 18};
   }
 
+  // Closest to pin, the same rule as FlagstickIQ-Mobile. Each card lists the
+  // par 3s its player claims in scores.<id>.ctpHoles; the round's teeOrder lists
+  // team numbers, first to tee off first. When several teams claim a hole, the
+  // claim from the team that tees off latest wins.
+  const MAX_TEAMS = 4;
+
+  function ctpHolesOf(round, pid) {
+    const raw = ((round.scores || {})[pid] || {}).ctpHoles;
+    return Array.isArray(raw) ? raw.filter((h) => Number.isInteger(h) && h >= 1 && h <= 18) : [];
+  }
+
+  // Team numbers with at least one player, lowest first.
+  function teamsInUse(round) {
+    const used = new Set();
+    (round.playerIds || []).forEach((pid) => {
+      const t = ((round.scores || {})[pid] || {}).team;
+      if (Number.isInteger(t) && t >= 1 && t <= MAX_TEAMS) used.add(t);
+    });
+    return [...used].sort((a, b) => a - b);
+  }
+
+  // The saved order, then any team it leaves out, by number. So a missing or
+  // stale order never loses a team.
+  function teeOffOrder(round) {
+    const inUse = teamsInUse(round);
+    const saved = (Array.isArray(round.teeOrder) ? round.teeOrder : [])
+        .filter((t, i, all) => inUse.includes(t) && all.indexOf(t) === i);
+    return [...saved, ...inUse.filter((t) => !saved.includes(t))];
+  }
+
+  // Who wins closest to pin on a hole: a player id, or null if nobody claimed it.
+  function closestOn(round, hole) {
+    const claims = {};
+    (round.playerIds || []).forEach((pid) => {
+      const t = ((round.scores || {})[pid] || {}).team;
+      if (t && ctpHolesOf(round, pid).includes(hole)) claims[t] = pid;
+    });
+    const order = teeOffOrder(round);
+    for (let i = order.length - 1; i >= 0; i--) {
+      if (claims[order[i]]) return claims[order[i]];
+    }
+    return null;
+  }
+
+  // Every claimed hole's winner, in hole order: [{hole, pid}].
+  function closestByHole(round) {
+    const out = [];
+    for (let hole = 1; hole <= 18; hole++) {
+      const pid = closestOn(round, hole);
+      if (pid) out.push({hole, pid});
+    }
+    return out;
+  }
+
+  function hasClaims(round) {
+    return (round.playerIds || []).some((pid) => ctpHolesOf(round, pid).length > 0);
+  }
+
+  // Greenies per player id. From the claims when the round has any; otherwise
+  // the counts typed into the results editor, so older rounds pay as before.
+  function greeniesOf(round) {
+    const counts = {};
+    if (hasClaims(round)) {
+      closestByHole(round).forEach(({pid}) => {
+        counts[pid] = (counts[pid] || 0) + 1;
+      });
+    } else {
+      (round.playerIds || []).forEach((pid) => {
+        const typed = Number(((round.scores || {})[pid] || {}).greenies) || 0;
+        if (typed) counts[pid] = typed;
+      });
+    }
+    return counts;
+  }
+
+  // Dots won by closest to pin: one per par 3 a player wins, from the claims.
+  // The same rule as FlagstickIQ-Mobile's LiveRound.ctpDotsFor.
+  function ctpDotsOf(round) {
+    const counts = {};
+    closestByHole(round).forEach(({pid}) => {
+      counts[pid] = (counts[pid] || 0) + 1;
+    });
+    return counts;
+  }
+
+  // A player's dots for the round: those recorded on their card (tapped while
+  // scoring, or typed in the results editor) plus one per closest to pin won.
+  function totalDotsOf(round, pid) {
+    const recorded = Number(((round.scores || {})[pid] || {}).dots) || 0;
+    return recorded + (ctpDotsOf(round)[pid] || 0);
+  }
+
   function computeBets(round, res) {
     const money = moneyOf(round);
     const BUY_IN = money.potOn ? money.buyIn : 0;
@@ -127,7 +221,8 @@
     const leaders = res.teams.filter((t) => t.total === lowest);
     const winner = leaders.length === 1 ? leaders[0] : null;
     const refundTotal = winner ? winner.players.length * REFUND : 0;
-    const greenieOf = (pid) => Number(((round.scores || {})[pid] || {}).greenies) || 0;
+    const greenies = greeniesOf(round);
+    const greenieOf = (pid) => greenies[pid] || 0;
     const greenieCount = ids.reduce((s, pid) => s + greenieOf(pid), 0);
     const greenieTotal = greenieCount * greenieValue;
     const remaining = pot - refundTotal - greenieTotal;
@@ -295,5 +390,9 @@
     return handicapFrom(differentials);
   }
 
-  return {handicapIndex, DEFAULT_MONEY, moneyOf, computeDots, computeTeamResults, computeBets, snapshotResults, anonymizeRound};
+  return {
+    handicapIndex, DEFAULT_MONEY, moneyOf, computeDots, computeTeamResults, computeBets, snapshotResults, anonymizeRound,
+    MAX_TEAMS, ctpHolesOf, teamsInUse, teeOffOrder, closestOn, closestByHole, hasClaims, greeniesOf,
+    ctpDotsOf, totalDotsOf,
+  };
 }));

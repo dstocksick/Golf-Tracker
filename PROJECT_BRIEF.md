@@ -80,11 +80,13 @@ Firebase is on the **Blaze** plan (required for Cloud Functions; cost stays near
    - Take photo / Choose photo → Cloud Function reads gross scores → editable review grid (player match dropdown, 18 hole inputs, live Front 9 / Back 9 / Total) → "Add live".
    - Each review row has a **Team** picker. Default: the player's existing team, else the team of another already-teamed player on the same photo, else a new team. Pick a different team to override (e.g. a mixed card).
    - The **Team** column in the individual list is a dropdown too, so a player's team can be fixed mid-round (writes only `scores.<pid>.team`; "–" takes them off a team).
-   - Shows live **team best-ball score and skins through the holes known so far** (a hole counts once every team has at least one score for it) and an individual list (holes played, running gross; not directly comparable until everyone has played the same holes).
+   - Shows live **team best-ball score and skins through the holes known so far** (a hole counts once every team has at least one score for it) and an individual list (holes played, running gross, dots including closest-to-pin wins via `totalDotsOf`, "–" for anyone out of the dots game; not directly comparable until everyone has played the same holes).
+   - **Tee-off order** card (`renderTeeOrder`), once two teams have players: the round's starter moves teams up and down (each arrow writes the whole `teeOrder`); everyone else sees it. Until it is set, teams count in number order. Below it, a **Closest to pin** card (`renderClosestToPin`) lists each claimed par 3's winner; the same card shows on Team results and the round summary, and in the scoring screen's leaderboard drawer.
+   - Teams are capped at **four** (`MAX_TEAMS`, `teamChoices`), as on FlagstickIQ-Mobile: pickers offer one team more than in use up to four, and a photo row with no known team goes to at most Team 4.
    - **Tap a player's name** in the individual list to edit their 18 holes and team mid-round (`renderLivePlayerEditor`). Save writes only `scores.<pid>.holes/gross/team` in a transaction, so dots/greenies and other players are untouched; "No team" deletes the team field.
    - "Add live" runs in a Firestore **transaction** (`addLiveRows`): the default team and any holes not in this photo come from the server's latest copy of the round, not the phone's (which can be stale after the camera app or when two cards go in at once). Before this, separate one-person cards all landed on Team 1.
    - Writes go straight to Firestore with field-level `update()` (`scores.<pid>`, `arrayUnion` on `playerIds`/`roundPlayers`), so two teams photographing at once cannot overwrite each other (verified against real Firestore).
-3. **Review & complete round** button → the New Round screen in edit mode, relabeled "Complete round": final review of players/teams/holes, manual **Dots** and **Greenies** entry, then a two-step confirm ("This will end the round for all players and teams. Are you sure?") that saves with `complete: true`.
+3. **Review & complete round** button → the New Round screen in edit mode, relabeled "Complete round": final review of players/teams/holes, manual **Dots** and **Greenies** entry (on a round with closest-to-pin claims the Greenies boxes are greyed out and show the counts from the claims), then a two-step confirm ("This will end the round for all players and teams. Are you sure?") that saves with `complete: true`.
 
 On that screen a checked-in player's **name is a link** that opens their 18 holes under the row; Done copies them into the form and sets gross to the sum (saved only with Complete round / Save changes).
 
@@ -122,13 +124,17 @@ Finished round = `complete !== false` (old rounds have `complete: true`). `curre
 7. **Payouts are rounded to the nearest quarter and always sum exactly to the pot.** Refunds and greenies are already quarter multiples; only the skin split is rounded, using the largest-remainder method (extra or missing quarters go to whoever rounded furthest from their exact share).
 8. A player with no team still pays in and can collect greenies but gets no refund or skins.
 
+**Closest to pin** (`closestOn`, the same rule as FlagstickIQ-Mobile). On a par 3 of a live team round, the scoring screen shows a flag per player on a team; tapping it claims the hole (`scores.<pid>.ctpHoles`), and claiming clears a teammate's claim on that hole among the cards on that screen. Each team claims a hole with at most one player. When several teams claim, the claim from the team that tees off **latest** wins. Teams missing from `teeOrder` count after it, lowest number first. **Greenies** (`greeniesOf`) are one per hole won when the round has any claims; otherwise the counts typed in the results editor, so older rounds pay as before. Finished rounds keep their saved results. **Dots:** each closest-to-pin win adds one dot (`ctpDotsOf`, `totalDotsOf`). `computeDots` and every dot total on screen use it; the results editor still holds tapped dots only. Nothing extra is stored, so a later team's claim can still move the dot. Checks: `node scripts/ctp-test.js`.
+
 **Dot payouts** (Round Summary, separate): pairwise $0.25 per dot of difference between every pair of players, fully settled, grouped by player from most dots to fewest.
 
 ## Data model (Firestore `rounds` documents)
 
 ```
 { date, course, playerIds: [pid], roundPlayers: [{id, name}], complete: bool,
-  scores: { [pid]: { gross, dots, greenies, holes?: [18 numbers], team?: 1-4 } } }
+  teeOrder?: [team numbers, first to tee off first],
+  scores: { [pid]: { gross, dots, greenies, holes?: [18 numbers], team?: 1-4,
+                     ctpHoles?: [hole numbers this player claims closest to pin] } } }
 ```
 
 **`courses` documents** — id is `courseKey(name)` (lowercase, non-alphanumerics → `-`, e.g. `old-kinderhook`):

@@ -9,7 +9,8 @@ const GROUP_SIZES = {
 const ARROWS = {
   left:'<path d="M20 12H5M11 6l-6 6 6 6"/>', right:'<path d="M4 12h15M13 6l6 6-6 6"/>',
   long:'<path d="M12 20V5M6 11l6-6 6 6"/>', short:'<path d="M12 4v15M6 13l6 6 6-6"/>',
-  hit:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/>'
+  hit:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
+  flag:'<path d="M6 21V3"/><path d="M6 4h11l-3 4 3 4H6"/>'
 };
 function symbol(kind){
   const span = el('span',{'aria-hidden':'true',style:'display:flex;'});
@@ -98,6 +99,28 @@ function renderScore(app){
     } else leave();
   };
 
+  // Closest to pin: a flag on par 3s for each player on a team, while the round
+  // is live. Each team has one claim per hole, so claiming clears a teammate's
+  // claim on this hole among the cards on this screen.
+  const ctpButton = (pid, compact)=>{
+    const s = scoreFor(pid);
+    if(personal || round.complete!==false || !par || par[h]!==3 || !s.team || !canScore(round,pid)) return null;
+    const hole = h+1;
+    const mine = ctpHolesOf(round, pid);
+    const on = mine.includes(hole);
+    return el('button',{class:'ctp-btn'+(on ? ' on' : ''),'aria-pressed':String(on),
+      'aria-label':`${nameOf(round,pid)}: closest to pin on hole ${hole}`,
+      onclick:()=>{
+        const fields = {[`scores.${pid}.ctpHoles`]: on ? mine.filter(x=>x!==hole) : [...mine, hole].sort((a,b)=>a-b)};
+        if(!on) pids.forEach(other=>{
+          const theirs = ctpHolesOf(round, other);
+          if(other!==pid && scoreFor(other).team===s.team && theirs.includes(hole))
+            fields[`scores.${other}.ctpHoles`] = theirs.filter(x=>x!==hole);
+        });
+        updateRoundFields(round.id, fields);
+      }}, [symbol('flag'), compact ? null : 'CTP']);
+  };
+
   const screen = el('div',{class:'score-screen'+(pids.length===4 ? ' compact' : '')+(solo ? ' solo' : '')});
   const below = el('div',{});
   const live = !personal && round.complete===false;
@@ -153,6 +176,10 @@ function renderScore(app){
       el('span',{class:'score-label'},'DOTS · AUTO'),
       dotRow(pid, 44, true)
     ]));
+    const soloCtp = ctpButton(pid, false);
+    if(soloCtp) screen.appendChild(el('div',{class:'score-card row',style:'padding:8px 16px;'},[
+      el('span',{class:'score-label'},'CLOSEST TO PIN'), soloCtp
+    ]));
 
     const fairway = holeList(s, 'fairway'), green = holeList(s, 'green'), putts = holeList(s, 'putts'), penalty = holeList(s, 'penalty');
     const symbolButton = (key, list, value, label)=>{
@@ -198,7 +225,7 @@ function renderScore(app){
 
     if(!personal && isRoundAdmin(round)){
       const teams = Math.max(0, ...Object.values(round.scores||{}).map(x=>x.team||0));
-      below.appendChild(field('Team', selectOf([['','No team'], ...Array.from({length:Math.max(teams+1,2)}, (_,i)=>[i+1,'Team '+(i+1)])], s.team||'',
+      below.appendChild(field('Team', selectOf([['','No team'], ...Array.from({length:Math.max(teamChoices(teams, s.team),2)},(_,i)=>[i+1,'Team '+(i+1)])], s.team||'',
         v=>save(pid, {team: Number(v) || firebase.firestore.FieldValue.delete()}))));
     }
     if(personal) renderPersonalPhoto(below, st, round, pid, holes, changes=>save(pid, changes));
@@ -220,14 +247,14 @@ function renderScore(app){
     ]));
     pids.forEach(pid=>{
       const holes = holesFor(pid);
-      const dotTotal = Number(scoreFor(pid).dots)||0;
+      const dotTotal = totalDotsOf(round, pid);
       screen.appendChild(el('div',{class:'score-card',style:`padding:${pids.length===4 ? 6 : 10}px 14px;display:flex;flex-direction:column;gap:${size.gap}px;`},[
         el('div',{class:'row'},[
           el('div',{style:'min-width:0;'},[
             el('div',{style:`font-size:${size.name}px;font-weight:700;line-height:1.15;`}, nameOf(round,pid)),
             el('div',{style:'font-size:13px;font-weight:600;opacity:.7;'}, totals(pid).text + (dotTotal ? ` · ${dotTotal} dots` : ''))
           ]),
-          dotRow(pid, size.dot)
+          el('div',{style:'display:flex;align-items:center;gap:8px;'},[ctpButton(pid, true), dotRow(pid, size.dot)])
         ]),
         el('div',{class:'row'},[
           signButton(pid, -1, size.btn, size.sign),
@@ -269,7 +296,7 @@ function renderBoardDrawer(app, st, round, par){
     const s = (round.scores||{})[pid] || {};
     const holes = eighteenHoles(s.holes);
     const thru = holes.filter(v=>v>0).length;
-    return {pid, team:s.team, thru, total:sumArr(holes), toPar: par && thru ? holesToPar(holes, par) : null, dots: Number(s.dots)||0};
+    return {pid, team:s.team, thru, total:sumArr(holes), toPar: par && thru ? holesToPar(holes, par) : null, dots: totalDotsOf(round, pid)};
   }).sort((a,b)=> (!a.thru)-(!b.thru) || (par ? a.toPar-b.toPar : b.thru-a.thru || a.total-b.total) || b.thru-a.thru);
 
   const panel = el('div',{class:'drawer'+(st.slide ? ' slide' : ''),role:'dialog','aria-label':'Leaderboard',onclick:e=>e.stopPropagation()});
@@ -287,6 +314,14 @@ function renderBoardDrawer(app, st, round, par){
     ])));
     panel.appendChild(t);
   }
+  const wins = closestByHole(round);
+  if(wins.length) panel.appendChild(el('div',{style:'margin-bottom:14px;font-size:14px;'},[
+    el('div',{style:'font-weight:700;margin-bottom:4px;'},'Closest to pin'),
+    ...wins.map(({hole, pid})=>{
+      const team = ((round.scores||{})[pid]||{}).team;
+      return el('div',{}, `Hole ${hole} · ${nameOf(round,pid)}${team ? ' (T'+team+')' : ''}`);
+    })
+  ]));
 
   const table = el('table',{class:'results'},[el('tr',{},[el('th',{},'Player'), el('th',{},'Thru'), el('th',{},'Total'), par ? el('th',{},'To par') : null, el('th',{},'Dots')])]);
   rows.forEach(r=>table.appendChild(el('tr',{},[

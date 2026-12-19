@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
-<meta name="app-version" content="e841545d41">
+<meta name="app-version" content="8d62719d7e">
 <title>FlagstickIQ</title>
 <meta name="apple-mobile-web-app-title" content="FlagstickIQ">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
@@ -180,6 +180,9 @@ body.scoring .wrap{padding-bottom:0;overflow-x:visible;}
 body.scoring main{padding-top:10px;}
 .dot-btn:disabled{cursor:default;opacity:1;}
 .board-btn{flex:none;border:1.5px solid var(--fairway);background:transparent;color:var(--fairway);border-radius:999px;padding:4px 12px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;}
+.ctp-btn{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:44px;min-height:44px;padding:0 10px;border:2px solid var(--line);border-radius:999px;background:var(--card);color:var(--fairway);font:inherit;font-size:14px;font-weight:700;cursor:pointer;touch-action:manipulation;}
+.ctp-btn.on{background:var(--fairway);border-color:var(--fairway);color:var(--card);}
+.ctp-btn svg{width:20px;height:20px;}
 .drawer-back{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:50;display:flex;justify-content:flex-end;}
 .drawer{width:min(88%,360px);height:100%;overflow-y:auto;background:#fff;color:var(--ink);padding:16px 14px;box-sizing:border-box;box-shadow:-4px 0 18px rgba(0,0,0,.2);}
 .drawer.slide{animation:drawer-in .2s ease-out;}
@@ -217,14 +220,14 @@ body.scoring main{padding-top:10px;}
 <nav class="tabs" id="tabs"></nav>
 <div class="wrap"><main id="app"></main></div>
 
-<script src="functions/golf-math.js?v=e841545d41"></script>
-<script src="js/core.js?v=e841545d41"></script>
-<script src="js/account.js?v=e841545d41"></script>
-<script src="js/group.js?v=e841545d41"></script>
-<script src="js/events.js?v=e841545d41"></script>
-<script src="js/score.js?v=e841545d41"></script>
-<script src="js/hole.js?v=e841545d41"></script>
-<script src="js/update.js?v=e841545d41"></script>
+<script src="functions/golf-math.js?v=8d62719d7e"></script>
+<script src="js/core.js?v=8d62719d7e"></script>
+<script src="js/account.js?v=8d62719d7e"></script>
+<script src="js/group.js?v=8d62719d7e"></script>
+<script src="js/events.js?v=8d62719d7e"></script>
+<script src="js/score.js?v=8d62719d7e"></script>
+<script src="js/hole.js?v=8d62719d7e"></script>
+<script src="js/update.js?v=8d62719d7e"></script>
 <script>
 /* ---------- courses (linked to rounds by name, so past rounds pick up card info added later) ---------- */
 function courseKey(name){ return String(name||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,''); }
@@ -714,6 +717,12 @@ async function importScorecardPhotoLive(file, ls, round){
   render();
 }
 
+// How many teams a picker offers: one more than in use, up to four, and never
+// fewer than the team already picked (older rounds may have more than four).
+function teamChoices(used, current){
+  return Math.max(Math.min(used + 1, MAX_TEAMS), current || 0);
+}
+
 function liveKnownTeams(round){
   const known = {};
   (round.playerIds||[]).forEach(pid=>{ const t = round.scores[pid] && round.scores[pid].team; if(t) known[pid]=t; });
@@ -728,7 +737,7 @@ function liveRowTeam(row, rows, round){
   if(known[row.assignedPlayerId]) return known[row.assignedPlayerId];
   const sibling = rows.find(r=>r.assignedPlayerId && known[r.assignedPlayerId]);
   if(sibling) return known[sibling.assignedPlayerId];
-  return Math.max(0, ...Object.values(known)) + 1;
+  return Math.min(Math.max(0, ...Object.values(known)) + 1, MAX_TEAMS);
 }
 
 // Writes reviewed rows inside a transaction so teams and existing holes come from the
@@ -865,7 +874,7 @@ function renderLivePlayerEditor(app, ls, round){
   const maxTeam = Math.max(0, ...(round.playerIds||[]).map(pid=>(round.scores[pid] && round.scores[pid].team)||0));
   const tSel = el('select',{style:'width:auto;'});
   tSel.appendChild(el('option',{value:''},'No team'));
-  for(let n=1; n<=Math.max(maxTeam, ed.team)+1; n++){
+  for(let n=1; n<=teamChoices(Math.max(maxTeam, ed.team), ed.team); n++){
     const o = el('option',{value:n}, 'Team '+n);
     if(n===ed.team) o.selected = true;
     tSel.appendChild(o);
@@ -913,7 +922,7 @@ function renderLiveImportReview(app, ls, round){
     if(row.assignedPlayerId){
       const cur = liveRowTeam(row, rev.rows, round);
       const tSel = el('select',{style:'width:auto;'});
-      for(let n=1; n<=Math.max(maxTeam, cur)+1; n++){
+      for(let n=1; n<=teamChoices(Math.max(maxTeam, cur), cur); n++){
         const o = el('option',{value:n}, 'Team '+n);
         if(n===cur) o.selected = true;
         tSel.appendChild(o);
@@ -1056,6 +1065,13 @@ function renderEditRound(app){
   card.appendChild(header);
 
   const dotsOn = moneyOf(target).dotsOn;
+  // On rounds scored with closest-to-pin claims, greenies come from the claims.
+  const claimGreenies = hasClaims(target) ? greeniesOf(target) : null;
+  if(claimGreenies) card.appendChild(el('div',{class:'small-note',style:'margin:6px 0;'},
+    'Greenies come from the closest-to-pin claims made while scoring, so they can\'t be typed here.'));
+  // Dots typed here are the tapped ones; closest-to-pin dots come on top.
+  if(hasClaims(target)) card.appendChild(el('div',{class:'small-note',style:'margin:6px 0;'},
+    'Dots here are the ones tapped while scoring. Each closest-to-pin win adds one more when dots are totalled.'));
   // Friends, plus anyone saved on the round.
   const listed = players.map(p=>({id:p.id, name:p.name}));
   (target.roundPlayers||[]).forEach(p=>{ if(!listed.some(x=>x.id===p.id)) listed.push(p); });
@@ -1104,8 +1120,8 @@ function renderEditRound(app){
     rowEl.appendChild(dInput);
 
     const grInput = el('input',{type:'number',inputmode:'numeric',min:'0',placeholder:'–',class:'cell-input'});
-    grInput.value = entry.greenies===undefined ? '' : entry.greenies;
-    grInput.disabled = !st.selected.has(p.id);
+    grInput.value = claimGreenies ? String(claimGreenies[p.id]||0) : (entry.greenies===undefined ? '' : entry.greenies);
+    grInput.disabled = !st.selected.has(p.id) || !!claimGreenies;
     grInput.onchange = e=>{ st.entries[p.id] = {...st.entries[p.id], greenies: e.target.value===''?0:Number(e.target.value)}; };
     rowEl.appendChild(grInput);
 
@@ -1257,6 +1273,7 @@ function renderTeamResults(app){
   scoreCard.appendChild(el('div',{class:'small-note',style:'margin-top:8px;'}, `${res.tiedHoles} tied hole${res.tiedHoles===1?'':'s'} (no skin).`));
   if(res.noTeam.length) scoreCard.appendChild(el('div',{class:'small-note'}, 'Not on a team: ' + res.noTeam.map(pid=>nameOf(round,pid)).join(', ') + '.'));
   app.appendChild(scoreCard);
+  renderClosestToPin(app, round);
 
   const collapsible = (title, key, children)=>{
     const d = el('details',{class:'card'});
@@ -1319,6 +1336,60 @@ function renderTeamResults(app){
   wrap.appendChild(hTable);
   holeCard.appendChild(wrap);
   app.appendChild(collapsible('Hole by hole', 'holes', [holeCard]));
+}
+
+// The order teams tee off. When two teams claim closest to pin on a par 3, the
+// team that tees off later wins it. Only whoever started the round changes it.
+function renderTeeOrder(app, round){
+  const order = teeOffOrder(round);
+  if(order.length < 2) return;
+  const isSet = Array.isArray(round.teeOrder) && round.teeOrder.length > 0;
+  const canSet = isRoundAdmin(round);
+  const card = el('div',{class:'card',id:'tee-order'});
+  card.appendChild(el('h3',{style:'margin:0 0 4px;'},'Tee-off order'));
+  card.appendChild(el('div',{class:'small-note',style:'margin-bottom:8px;'},
+    'When two teams claim closest to pin on a par 3, the team that tees off later wins it.'));
+  if(!isSet) card.appendChild(el('div',{class:'small-note',style:'color:var(--gold);margin-bottom:8px;'},
+    canSet ? 'Not set yet, so teams count in number order.' : 'Not set yet, so teams count in number order. '+nameOf(round, round.ownerId)+' can set it.'));
+  const move = (i, by)=>{
+    const next = order.slice();
+    [next[i], next[i+by]] = [next[i+by], next[i]];
+    updateRoundFields(round.id, {teeOrder: next});
+  };
+  const arrow = 'min-width:44px;min-height:44px;font-size:18px;';
+  order.forEach((t, i)=>{
+    card.appendChild(el('div',{style:'display:flex;align-items:center;gap:8px;'},[
+      el('div',{style:'flex:1;font-weight:600;'}, `${i+1}. Team ${t}`),
+      canSet ? el('button',{class:'btn ghost small',style:arrow,'aria-label':`Team ${t} tees off earlier`,disabled:i===0,onclick:()=>move(i,-1)},'↑') : null,
+      canSet ? el('button',{class:'btn ghost small',style:arrow,'aria-label':`Team ${t} tees off later`,disabled:i===order.length-1,onclick:()=>move(i,1)},'↓') : null
+    ]));
+  });
+  if(canSet && !isSet) card.appendChild(el('button',{class:'btn secondary',style:'width:100%;margin-top:8px;',
+    onclick:()=>updateRoundFields(round.id,{teeOrder:order})},'Keep this order'));
+  app.appendChild(card);
+}
+
+// Each claimed par 3's winner. The note is left off where the Tee-off order
+// card already says the order isn't set.
+function renderClosestToPin(app, round, withNote=true){
+  const wins = closestByHole(round);
+  if(!wins.length) return;
+  const card = el('div',{class:'card'});
+  card.appendChild(el('h3',{},'Closest to pin'));
+  const isSet = Array.isArray(round.teeOrder) && round.teeOrder.length > 0;
+  if(withNote && !isSet && teamsInUse(round).length > 1)
+    card.appendChild(el('div',{class:'small-note',style:'margin-bottom:8px;'},'Tee-off order isn\'t set, so teams count in number order.'));
+  const table = el('table',{class:'results'});
+  table.appendChild(el('tr',{},[el('th',{},'Hole'), el('th',{},'Winner')]));
+  wins.forEach(({hole, pid})=>{
+    const team = ((round.scores||{})[pid]||{}).team;
+    table.appendChild(el('tr',{},[
+      el('td',{}, String(hole)),
+      el('td',{style:'font-weight:700;'}, nameOf(round,pid) + (team ? ' (T'+team+')' : ''))
+    ]));
+  });
+  card.appendChild(table);
+  app.appendChild(card);
 }
 
 function renderLiveLeaderboard(app){
@@ -1399,6 +1470,8 @@ function renderLiveLeaderboard(app){
     if(res.noTeam.length) scoreCard.appendChild(el('div',{class:'small-note',style:'margin-top:8px;'}, 'Not on a team: ' + res.noTeam.map(pid=>nameOf(round,pid)).join(', ') + '.'));
   }
   app.appendChild(scoreCard);
+  renderTeeOrder(app, round);
+  renderClosestToPin(app, round, false);
 
   if(ls.editing && !(round.playerIds||[]).includes(ls.editing.pid)) ls.editing = null;
   if(ls.editing) renderLivePlayerEditor(app, ls, round);
@@ -1414,7 +1487,8 @@ function renderLiveLeaderboard(app){
       const s = (round.scores||{})[pid] || {};
       const holes = Array.isArray(s.holes) ? s.holes : [];
       const played = holes.filter(h=>h>0);
-      return { pid, team: s.team, holesPlayed: played.length, total: played.reduce((a,b)=>a+b,0), toPar: holesToPar(holes, livePar) };
+      return { pid, team: s.team, holesPlayed: played.length, total: played.reduce((a,b)=>a+b,0), toPar: holesToPar(holes, livePar),
+        dots: s.noDots || (round.noDots||[]).includes(pid) ? null : totalDotsOf(round, pid) };
     }).sort((a,b)=>{
       if(livePar){
         if(a.toPar===null || b.toPar===null) return (a.toPar===null) - (b.toPar===null);
@@ -1423,12 +1497,12 @@ function renderLiveLeaderboard(app){
       return b.holesPlayed - a.holesPlayed || a.total - b.total;
     });
     const iTable = el('table',{class:'results'});
-    iTable.appendChild(el('tr',{},[el('th',{},'Player'), el('th',{},'Team'), el('th',{},'Holes'), el('th',{},'Score so far')]));
+    iTable.appendChild(el('tr',{},[el('th',{},'Player'), el('th',{},'Team'), el('th',{style:'padding-right:10px;'},'Holes'), el('th',{},'Score so far'), el('th',{},'Dots')]));
     const maxTeam = Math.max(0, ...rows.map(r=>r.team||0));
     rows.forEach(r=>{
       const tSel = el('select',{class:'team-select',style:'width:auto;min-width:52px;', disabled: !isRoundAdmin(round)});
       tSel.appendChild(el('option',{value:''},'–'));
-      for(let n=1; n<=maxTeam+1; n++){
+      for(let n=1; n<=teamChoices(maxTeam, r.team); n++){
         const o = el('option',{value:n}, 'T'+n);
         if(n===r.team) o.selected = true;
         tSel.appendChild(o);
@@ -1441,9 +1515,10 @@ function renderLiveLeaderboard(app){
         el('td',{}, canScore(round, r.pid)
           ? el('button',{class:'link-btn',style:'font-size:14.5px;text-align:left;',onclick:()=>openLivePlayerEditor(ls, round, r.pid)}, nameOf(round,r.pid))
           : el('span',{style:'font-weight:600;'}, nameOf(round,r.pid))),
-        el('td',{}, tSel),
-        el('td',{}, r.holesPlayed ? `${r.holesPlayed}/18` : '–'),
-        el('td',{style:'font-weight:700;'}, r.holesPlayed ? [String(r.total), r.toPar!==null ? el('span',{class:'muted',style:'font-weight:600;margin-left:6px;'}, toParText(r.toPar)) : null] : '–')
+        el('td',{style:'padding-right:8px;'}, tSel),
+        el('td',{style:'padding-right:10px;white-space:nowrap;'}, r.holesPlayed ? `${r.holesPlayed}/18` : '–'),
+        el('td',{style:'font-weight:700;'}, r.holesPlayed ? [String(r.total), r.toPar!==null ? el('span',{class:'muted',style:'font-weight:600;margin-left:6px;'}, toParText(r.toPar)) : null] : '–'),
+        el('td',{}, r.dots===null ? '–' : String(r.dots))
       ]));
     });
     indCard.appendChild(iTable);
@@ -1684,7 +1759,7 @@ function renderHistory(app){
             ? el('button',{class:'link-btn',style:'font-size:inherit;text-align:left;'}, nameOf(r,pid)+' ›')
             : nameOf(r,pid);
           const rowAttrs = hasCard ? {style:'cursor:pointer;', onclick:(e)=>{ e.stopPropagation(); go('player-round',{id:r.id, pid}); }} : {};
-          table.appendChild(el('tr',rowAttrs,[el('td',{},nameCell), ...(hasTeams ? [teamCell] : []), el('td',{}, s.former ? '–' : String(scoreOf(r,pid).gross)), el('td',{}, s.former ? '–' : String(s.dots||0))]));
+          table.appendChild(el('tr',rowAttrs,[el('td',{},nameCell), ...(hasTeams ? [teamCell] : []), el('td',{}, s.former ? '–' : String(scoreOf(r,pid).gross)), el('td',{}, s.former ? '–' : String(totalDotsOf(r, pid)))]));
         });
         card.appendChild(table);
         if(resultText) card.appendChild(el('div',{style:'margin-top:8px;font-weight:600;font-size:14px;'}, resultText));
@@ -1943,10 +2018,11 @@ function renderRoundSummary(app){
     const hasCard = Array.isArray(raw.holes);
     const nameCell = hasCard ? el('button',{class:'link-btn',style:'font-size:inherit;text-align:left;'}, nameOf(round,pid)+' ›') : nameOf(round,pid);
     const rowAttrs = hasCard ? {style:'cursor:pointer;', onclick:()=>go('player-round',{id:round.id, pid, from:'round-summary'})} : {};
-    scoreTable.appendChild(el('tr',rowAttrs,[el('td',{},nameCell), el('td',{}, raw.former ? '–' : String(scoreOf(round,pid).gross)), ...(showToPar ? [el('td',{}, tp===null ? '–' : toParText(tp))] : []), el('td',{}, raw.former || raw.noDots || (round.noDots||[]).includes(pid) ? '–' : String(raw.dots||0))]));
+    scoreTable.appendChild(el('tr',rowAttrs,[el('td',{},nameCell), el('td',{}, raw.former ? '–' : String(scoreOf(round,pid).gross)), ...(showToPar ? [el('td',{}, tp===null ? '–' : toParText(tp))] : []), el('td',{}, raw.former || raw.noDots || (round.noDots||[]).includes(pid) ? '–' : String(totalDotsOf(round, pid)))]));
   });
   head.appendChild(scoreTable);
   app.appendChild(head);
+  if(round.type==='team') renderClosestToPin(app, round);
 
   if(money.dotsOn){
     const dotsCard = el('div',{class:'card'});
