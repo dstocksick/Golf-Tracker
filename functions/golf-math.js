@@ -224,6 +224,60 @@
     return recorded + (ctpDotsOf(round)[pid] || 0);
   }
 
+  // The most strokes a hole can have, the same limit as the + button.
+  const MAX_STROKES = 15;
+
+  // Keeps a hole possible: every hole needs one stroke that isn't a putt or
+  // a penalty, so putts + penalties <= strokes - 1. Blank strokes count as
+  // par. hole: {strokes, putts, penalty, par}, with null for blanks; change:
+  // one of {strokes}, {putts} or {penalty}. Returns {strokes, putts,
+  // penalty, refused}: the hole after the change, or the hole unchanged and
+  // a sentence saying why not.
+  //   putts up past the limit: strokes go up to fit
+  //   penalty up past the limit: refused
+  //   strokes down past the limit: putts come down, but not below
+  //   penalties + 1 strokes
+  // The same rule as FlagstickIQ-Mobile's fitHole.
+  function fitHole(hole, change) {
+    const par = hole.par || 4;
+    const before = {
+      strokes: hole.strokes || null,
+      putts: hole.putts === undefined ? null : hole.putts,
+      penalty: hole.penalty === undefined ? null : hole.penalty,
+    };
+    const refuse = (why) => ({...before, refused: why});
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    let {strokes, putts, penalty} = before;
+    const pens = () => penalty || 0;
+    const shown = () => strokes || par;
+
+    if ("putts" in change) {
+      putts = change.putts;
+      const need = (putts || 0) + pens() + 1;
+      if (need > MAX_STROKES) return refuse(`${MAX_STROKES} strokes is the most a hole can have.`);
+      if (need > shown()) strokes = need;
+    }
+    if ("penalty" in change) {
+      const next = change.penalty || 0;
+      const room = shown() - (putts || 0) - 1;
+      if (next > pens() && next > room) {
+        return refuse(`Add a stroke first: ${plural(shown(), "stroke", "strokes")} with ` +
+          `${plural(putts || 0, "putt", "putts")} leave room for ${plural(Math.max(0, room), "penalty", "penalties")}.`);
+      }
+      penalty = next;
+    }
+    if ("strokes" in change) {
+      const next = change.strokes;
+      if (next < pens() + 1) {
+        return refuse(`${plural(pens(), "penalty needs", "penalties need")} at least ` +
+          `${plural(pens() + 1, "stroke", "strokes")}. Take a penalty off first.`);
+      }
+      strokes = next;
+      if (putts !== null && putts + pens() + 1 > strokes) putts = strokes - 1 - pens();
+    }
+    return {strokes, putts, penalty, refused: null};
+  }
+
   function computeBets(round, res) {
     const money = moneyOf(round);
     const BUY_IN = money.potOn ? money.buyIn : 0;
@@ -436,5 +490,6 @@
     ctpDotsOf, totalDotsOf,
     stoppedAfterOf, playsHole,
     plain, resultsToSave, sameResults,
+    MAX_STROKES, fitHole,
   };
 }));

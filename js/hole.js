@@ -51,7 +51,7 @@ function renderScore(app){
   if(round.complete===false) store('golf.scoring.'+round.id, pids.join(','));
   const st = formState('__scoreState', ()=>({}));
   const key = round.id+':'+pids.join(',');
-  if(st.key!==key){ const first = holesFor(pids[0]).findIndex(h=>!h); st.key = key; st.board = false; st.hole = first<0 ? 0 : first; st.rows = null; st.error = null; st.busy = false; }
+  if(st.key!==key){ const first = holesFor(pids[0]).findIndex(h=>!h); st.key = key; st.board = false; st.hole = first<0 ? 0 : first; st.rows = null; st.error = null; st.busy = false; st.notice = null; }
   const h = st.hole;
   const start = par ? par[h] : 4;
   const holeInfo = [par ? 'Par '+par[h] : null, tee && tee.yardages[h] ? tee.yardages[h]+' yds' : null].filter(Boolean).join(' · ') || 'No card on file';
@@ -72,12 +72,29 @@ function renderScore(app){
     }
     return updateRoundFields(round.id, fieldsFor(pid, changes));
   };
+  // Strokes, putts and penalties change together through fitHole, so a hole
+  // can't have more putts and penalties than its strokes allow. A refused
+  // change shows why in st.notice, under the card.
+  const fitAndSave = (pid, change)=>{
+    const s = scoreFor(pid);
+    const holes = holesFor(pid), putts = holeList(s, 'putts'), penalty = holeList(s, 'penalty');
+    const fit = fitHole({strokes: holes[h] || null, putts: putts[h], penalty: penalty[h], par: start}, change);
+    // On the group cards, say whose hole it is.
+    if(fit.refused){ st.notice = solo ? fit.refused : `${nameOf(round,pid)}: ${fit.refused}`; render(); return; }
+    st.notice = null;
+    const changes = {};
+    if(fit.strokes !== null && fit.strokes !== (holes[h] || null)) changes.holes = withAt(holes, h, fit.strokes);
+    if(fit.putts !== putts[h]) changes.putts = withAt(putts, h, fit.putts);
+    if(fit.penalty !== penalty[h]) changes.penalty = withAt(penalty, h, fit.penalty);
+    if(Object.keys(changes).length) save(pid, changes);
+    else render();
+  };
   const strokes = (pid, delta)=>{
     const holes = holesFor(pid);
-    const next = holes[h] ? holes[h]+delta : start+delta;
-    save(pid, {holes: withAt(holes, h, Math.max(1, Math.min(15, next)))});
+    const next = Math.max(1, Math.min(MAX_STROKES, (holes[h] || start) + delta));
+    fitAndSave(pid, {strokes: next});
   };
-  const goHole = i=>{ st.hole = i; st.stopFor = null; render(); window.scrollTo(0,0); };
+  const goHole = i=>{ st.hole = i; st.stopFor = null; st.notice = null; render(); window.scrollTo(0,0); };
   const leave = ()=>{
     if(round.complete===false) return go(personal ? 'home' : 'live', personal ? {} : {id:round.id});
     if(solo) return go('player-round',{id:round.id, pid:pids[0]});
@@ -89,9 +106,17 @@ function renderScore(app){
     pids.filter(pid=>(personal || canScore(round,pid)) && !pastStop(pid, h)).forEach(pid=>{
       const holes = holesFor(pid);
       if(!holes[h]) Object.assign(fields, fieldsFor(pid, {holes: withAt(holes, h, start)}));
-      // Only the one-player screen records putts.
-      const putts = holeList(scoreFor(pid), 'putts');
-      if(solo && putts[h]===null) Object.assign(fields, fieldsFor(pid, {putts: withAt(putts, h, 2)}));
+      // Only the one-player screen records putts: 2 when blank, with strokes
+      // raised if a penalty means 2 putts don't fit.
+      const s = scoreFor(pid);
+      const putts = holeList(s, 'putts');
+      if(solo && putts[h]===null){
+        const fit = fitHole({strokes: holes[h] || start, putts: null, penalty: holeList(s, 'penalty')[h], par: start}, {putts: 2});
+        if(!fit.refused){
+          Object.assign(fields, fieldsFor(pid, {putts: withAt(putts, h, fit.putts)}));
+          if(fit.strokes !== (holes[h] || start)) Object.assign(fields, fieldsFor(pid, {holes: withAt(holes, h, fit.strokes)}));
+        }
+      }
     });
     const saved = Object.keys(fields).length ? updateRoundFields(round.id, fields) : null;
     if(h<17) return goHole(h+1);
@@ -281,11 +306,11 @@ function renderScore(app){
       el('div',{style:'display:flex;flex-direction:column;gap:10px;'},[
         column('FAIRWAY', {left:'Left', hit:'Hit', right:'Right'}[shown[h]] || (fairway[h]===false ? 'Missed' : ''), fairwayBody),
         stepper('PUTTS', putts[h]===null ? el('span',{style:'color:#C9C4B2;'},'2') : String(putts[h]),
-          ()=>save(pid, {putts: withAt(putts, h, Math.max(0, (putts[h]===null ? 2 : putts[h])-1))}),
-          ()=>save(pid, {putts: withAt(putts, h, putts[h]===null ? 3 : putts[h]+1)})),
+          ()=>fitAndSave(pid, {putts: Math.max(0, (putts[h]===null ? 2 : putts[h])-1)}),
+          ()=>fitAndSave(pid, {putts: (putts[h]===null ? 2 : putts[h])+1})),
         stepper('PENALTIES', String(penalty[h]||0),
-          ()=>save(pid, {penalty: withAt(penalty, h, Math.max(0, (penalty[h]||0)-1))}),
-          ()=>save(pid, {penalty: withAt(penalty, h, (penalty[h]||0)+1)}))
+          ()=>fitAndSave(pid, {penalty: Math.max(0, (penalty[h]||0)-1)}),
+          ()=>fitAndSave(pid, {penalty: (penalty[h]||0)+1}))
       ]),
       el('div',{style:'display:flex;flex-direction:column;justify-content:center;'},[
         column('GREEN', {long:'Long', short:'Short', left:'Left', right:'Right', hit:'Hit'}[green[h]], cross([
@@ -295,6 +320,7 @@ function renderScore(app){
         ]))
       ])
     ]));
+    if(st.notice) screen.appendChild(el('div',{class:'stop-warning',role:'status',style:'margin:0;'}, st.notice));
 
     if(!personal && isRoundAdmin(round)){
       const teams = Math.max(0, ...Object.values(round.scores||{}).map(x=>x.team||0));
@@ -348,6 +374,7 @@ function renderScore(app){
       ]));
       if(st.stopFor===pid) screen.appendChild(stopPanel(pid));
     });
+    if(st.notice) screen.appendChild(el('div',{class:'stop-warning',role:'status',style:'margin:0;'}, st.notice));
     pids.filter(pid=>pastStop(pid, h)).forEach(pid=>screen.appendChild(stoppedRow(pid)));
   }
 

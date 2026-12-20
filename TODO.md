@@ -10,6 +10,7 @@ Running list of open questions and actions. Add items as they come up; move fini
 - **Handicaps on the Group page?**
 
 ## Actions
+- **Score checks (Milestone 12, web part; on `experiment`, not committed):** try it on the emulators (milestone doc, Step 9 "Score checks" 1 to 3 and 5), at 375px including the amber line. Release the web app before the phone build, so both apply the rule from the same day.
 - **Tee-off order, closest to pin and closest-to-pin dots (Milestone 7; committed on `experiment`):** try it in the browser at 375px and against FlagstickIQ-Mobile on the emulators, then release and deploy functions. Move to Done once tried.
 - **Groups of five and Stop scoring (Milestone 8; committed on `experiment`):** try it on the emulators (milestone doc, Step 9), including 375px with five cards and the stop panel. Deploy web and functions before the phone build is used on a real round.
 - **Saved results for the phone (Milestone 9, web part; on `experiment`, not committed):** try it on the emulators (milestone doc, "Try it on the emulator" steps 2 to 4). Release order: deploy functions and check `roundResults` is listed, run `scripts/save-results.js --live <key.json>` (needs a service-account key from the Firebase console; keep it out of the repo), read the list, then `--write`. Only then ship the phone build. The phone's test fixture (`test/support/results_fixture.json`) is written by `node scripts/make-results-fixture.js` (done 2026-12-19, not committed in FlagstickIQ-Mobile).

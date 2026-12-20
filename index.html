@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
-<meta name="app-version" content="a76fd4690f">
+<meta name="app-version" content="2fc17a26c9">
 <title>FlagstickIQ</title>
 <meta name="apple-mobile-web-app-title" content="FlagstickIQ">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
@@ -229,14 +229,14 @@ body.scoring main{padding-top:10px;}
 <nav class="tabs" id="tabs"></nav>
 <div class="wrap"><main id="app"></main></div>
 
-<script src="functions/golf-math.js?v=a76fd4690f"></script>
-<script src="js/core.js?v=a76fd4690f"></script>
-<script src="js/account.js?v=a76fd4690f"></script>
-<script src="js/group.js?v=a76fd4690f"></script>
-<script src="js/events.js?v=a76fd4690f"></script>
-<script src="js/score.js?v=a76fd4690f"></script>
-<script src="js/hole.js?v=a76fd4690f"></script>
-<script src="js/update.js?v=a76fd4690f"></script>
+<script src="functions/golf-math.js?v=2fc17a26c9"></script>
+<script src="js/core.js?v=2fc17a26c9"></script>
+<script src="js/account.js?v=2fc17a26c9"></script>
+<script src="js/group.js?v=2fc17a26c9"></script>
+<script src="js/events.js?v=2fc17a26c9"></script>
+<script src="js/score.js?v=2fc17a26c9"></script>
+<script src="js/hole.js?v=2fc17a26c9"></script>
+<script src="js/update.js?v=2fc17a26c9"></script>
 <script>
 /* ---------- courses (linked to rounds by name, so past rounds pick up card info added later) ---------- */
 function courseKey(name){ return String(name||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,''); }
@@ -819,9 +819,10 @@ function holesEditorGrid(holes){
   holes.forEach((val, hIdx)=>{
     const box = el('div',{style:'width:38px;text-align:center;'});
     box.appendChild(el('div',{style:'font-size:9.5px;opacity:.55;font-weight:700;'}, String(hIdx+1)));
-    const hInput = el('input',{type:'number',inputmode:'numeric',min:'0',class:'cell-input',style:'padding:6px 2px;font-size:13px;'});
+    // max steers the arrows; a typed 20 is kept so the save can refuse it.
+    const hInput = el('input',{type:'number',inputmode:'numeric',min:'0',max:String(MAX_STROKES),class:'cell-input',style:'padding:6px 2px;font-size:13px;'});
     hInput.value = val || '';
-    hInput.oninput = e=>{ holes[hIdx] = Math.max(0, Number(e.target.value)||0); updateTotals(); };
+    hInput.oninput = e=>{ holes[hIdx] = Math.max(0, Math.round(Number(e.target.value)||0)); updateTotals(); };
     box.appendChild(hInput);
     holesWrap.appendChild(box);
   });
@@ -892,9 +893,12 @@ function renderLivePlayerEditor(app, ls, round){
   if(ed.setTeam) card.appendChild(el('div',{class:'field'},[el('label',{},'Team'), tSel]));
 
   card.appendChild(holesEditorGrid(ed.holes));
+  if(ed.error) card.appendChild(errorText(ed.error));
 
   card.appendChild(el('div',{style:'display:flex;gap:10px;'},[
     el('button',{class:'btn',style:'flex:1;',disabled: ed.saving,onclick: async()=>{
+      ed.error = ed.holes.some(v=>!Number.isInteger(v) || v<0 || v>MAX_STROKES) ? `Hole scores must be from 1 to ${MAX_STROKES}, or blank.` : null;
+      if(ed.error) return render();
       ed.saving = true;
       render();
       const ok = await saveLivePlayerEdit(round.id, ed);
@@ -1168,6 +1172,12 @@ function renderEditRound(app){
     if(ids.length<2){ st.error = 'Check in at least two players.'; render(); return; }
     const missing = ids.filter(pid => st.entries[pid]===undefined || st.entries[pid].gross===undefined || st.entries[pid].gross==='');
     if(missing.length){ st.error = 'Enter a gross score for every checked-in player.'; render(); return; }
+    // Numbers a round can really have. min and max on the inputs only steer
+    // the arrows, so check what was typed.
+    const badGross = ids.filter(pid=>{ const g = Number(st.entries[pid].gross); return !Number.isInteger(g) || g<1 || g>18*MAX_STROKES; });
+    if(badGross.length){ st.error = `Gross scores must be whole numbers from 1 to ${18*MAX_STROKES}.`; render(); return; }
+    const badHoles = ids.filter(pid=>{ const hs = st.entries[pid].holes; return Array.isArray(hs) && hs.some(v=>!Number.isInteger(v) || v<0 || v>MAX_STROKES); });
+    if(badHoles.length){ st.error = `Hole scores must be from 1 to ${MAX_STROKES}, or blank.`; render(); return; }
     const roundId = st.editingId;
     const roundPlayers = ids.map(pid=>({id:pid, name:(listed.find(p=>p.id===pid)||{}).name||'?'}));
     const scores = {};
