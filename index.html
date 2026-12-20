@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
-<meta name="app-version" content="95cc024783">
+<meta name="app-version" content="a76fd4690f">
 <title>FlagstickIQ</title>
 <meta name="apple-mobile-web-app-title" content="FlagstickIQ">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
@@ -116,11 +116,15 @@ input[type=text],input[type=number],input[type=date],input[type=email],input[typ
 .entry-row{display:grid; grid-template-columns:44px minmax(0,1fr) 54px 54px 58px; gap:5px; align-items:center; padding:9px 0; border-bottom:1px solid var(--line);}
 details.card>summary{cursor:pointer;font-family:'Fraunces',Georgia,serif;font-weight:600;font-size:18px;color:var(--fairway);padding:2px 0;}
 details.card[open]>summary{margin-bottom:10px;}
+/* Narrow cells: no native dropdown arrow or number spinners, which on desktop
+   browsers take most of the box and hide the value. */
 .team-select{padding:8px 0;font-size:14px;font-weight:600;text-align:center;text-align-last:center;}
+.entry-row .team-select{-webkit-appearance:none;appearance:none;}
 .entry-row:last-child{border-bottom:none;}
 .entry-row .pname{font-weight:600;font-size:14px;}
 .entry-row .colhead{font-size:9.5px;text-align:center;opacity:.55;font-weight:700;}
-.cell-input{text-align:center;padding:8px 2px;font-size:15px;font-weight:600;}
+.cell-input{text-align:center;padding:8px 2px;font-size:15px;font-weight:600;-moz-appearance:textfield;appearance:textfield;}
+.cell-input::-webkit-inner-spin-button,.cell-input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0;}
 table.results{width:100%;border-collapse:collapse;font-size:14px;}
 table.results th{text-align:left;font-size:11.5px;opacity:.6;font-weight:700;padding-bottom:6px;}
 table.results td{padding:6px 0;border-top:1px solid var(--line);}
@@ -225,14 +229,14 @@ body.scoring main{padding-top:10px;}
 <nav class="tabs" id="tabs"></nav>
 <div class="wrap"><main id="app"></main></div>
 
-<script src="functions/golf-math.js?v=95cc024783"></script>
-<script src="js/core.js?v=95cc024783"></script>
-<script src="js/account.js?v=95cc024783"></script>
-<script src="js/group.js?v=95cc024783"></script>
-<script src="js/events.js?v=95cc024783"></script>
-<script src="js/score.js?v=95cc024783"></script>
-<script src="js/hole.js?v=95cc024783"></script>
-<script src="js/update.js?v=95cc024783"></script>
+<script src="functions/golf-math.js?v=a76fd4690f"></script>
+<script src="js/core.js?v=a76fd4690f"></script>
+<script src="js/account.js?v=a76fd4690f"></script>
+<script src="js/group.js?v=a76fd4690f"></script>
+<script src="js/events.js?v=a76fd4690f"></script>
+<script src="js/score.js?v=a76fd4690f"></script>
+<script src="js/hole.js?v=a76fd4690f"></script>
+<script src="js/update.js?v=a76fd4690f"></script>
 <script>
 /* ---------- courses (linked to rounds by name, so past rounds pick up card info added later) ---------- */
 function courseKey(name){ return String(name||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,''); }

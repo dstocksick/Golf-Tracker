@@ -4,6 +4,7 @@ const {onDocumentWritten} = require("firebase-functions/v2/firestore");
 
 const {handleApi, verifyUser, useDailyAllowance} = require("./api");
 const {syncRound, syncEvent, syncPlayer} = require("./visibility");
+const {syncResults} = require("./results");
 const {makeHandler: makeReadonly} = require("./readonly");
 
 const geminiApiKey = defineSecret("GEMINI_API_KEY");
@@ -21,9 +22,11 @@ exports.readonly = onRequest({secrets: [readonlyApiKey]}, makeReadonly({
 // Keep "who can see this" up to date as the app writes rounds, events and players.
 const follow = (path, sync) => onDocumentWritten(path, async (event) => {
   const after = event.data && event.data.after;
-  if (after && after.exists) await sync(after.ref);
+  if (after && after.exists) await sync(after.ref, after.data());
 });
 exports.roundViewers = follow("rounds/{id}", syncRound);
+// Save the results of a completed team round, and keep them in step with edits.
+exports.roundResults = follow("rounds/{id}", syncResults);
 exports.eventViewers = follow("events/{id}", syncEvent);
 exports.playerViewers = follow("players/{id}", syncPlayer);
 

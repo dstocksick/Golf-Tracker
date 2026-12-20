@@ -314,6 +314,28 @@
     return JSON.parse(JSON.stringify(value));
   }
 
+  // The results to keep on a finished team round, or null when nothing should
+  // be saved: live, removed, solo, or locked (anonymizeRound owns those).
+  function resultsToSave(round) {
+    if (!round || round.type !== "team" || round.complete !== true) return null;
+    if (round.locked || round.deletedAt) return null;
+    return plain(snapshotResults(round));
+  }
+
+  // Firestore can hand back map keys in a different order, so compare with
+  // every object's keys sorted.
+  function sorted(v) {
+    if (Array.isArray(v)) return v.map(sorted);
+    if (v && typeof v === "object") {
+      return Object.keys(v).sort().reduce((o, k) => (o[k] = sorted(v[k]), o), {});
+    }
+    return v;
+  }
+
+  function sameResults(a, b) {
+    return JSON.stringify(sorted(a ?? null)) === JSON.stringify(sorted(b ?? null));
+  }
+
   // Replaces one player in a round with an anonymous placeholder and erases that
   // player's scores. Returns only the fields that need writing.
   function anonymizeRound(round, pid, anonId) {
@@ -413,5 +435,6 @@
     MAX_TEAMS, ctpHolesOf, teamsInUse, teeOffOrder, closestOn, closestByHole, hasClaims, greeniesOf,
     ctpDotsOf, totalDotsOf,
     stoppedAfterOf, playsHole,
+    plain, resultsToSave, sameResults,
   };
 }));

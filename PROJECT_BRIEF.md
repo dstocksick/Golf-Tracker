@@ -29,6 +29,7 @@ Built 2026-12-02 and **live on `master` since 2026-12-03**. This section describ
 | `functions/golf-math.js` | Scoring and money rules, shared by the browser and the server |
 | `functions/api.js` | Joining by code, group and event membership, guest claims, remove me from a round, account deletion, photo daily limit |
 | `functions/visibility.js` | Works out who can see each round, event and player (`viewerIds`), run by Firestore triggers in `index.js` and by `api.js` |
+| `functions/results.js` | Saves a completed team round's `results` (the `roundResults` trigger in `index.js`), so the phone shows the same money as the web without doing the math |
 | `functions/readonly.js` | Read-only data for the owner's cloud Claude sessions, which can't sign in (see below) |
 | `firestore.rules` | Access rules |
 
@@ -139,6 +140,8 @@ Finished round = `complete !== false` (old rounds have `complete: true`). `curre
 ```
 
 **Stopped players:** `scores.<id>.stoppedAfter` (0–18) is the last hole that counts for a player who stopped scoring (an injury). Later holes stay blank, team results use their holes up to it, and `computeDots` leaves them out. Groups can be up to five. On the scoring screen, a live team round's player name has a ▾ that opens Stop scoring; later holes show a slim row with Undo (`stoppedAfterOf`, `playsHole`).
+
+**Saved results (Milestone 9):** the `roundResults` trigger saves `plain(snapshotResults(round))` as `results` on every completed team round that isn't locked or removed (`resultsToSave`), and again whenever the round is edited. It reads the round in a transaction and writes only when the results changed (`sameResults`, which ignores key order), so it can't loop. Live rounds cost nothing: it returns before reading. Locked rounds keep the results frozen by `anonymizeRound`. The web still works out results fresh for everything but locked rounds; the phone shows only the saved copy. Rounds completed before the trigger, or after a change to the money rules (a code change doesn't fire it), are filled in by `node scripts/save-results.js --emulator 8080` or `--live <service-account-key.json>`; it lists what it would change and writes only with `--write`. Checks: `node scripts/results-test.js`. The phone's test fixture (`test/support/results_fixture.json` in FlagstickIQ-Mobile) is made by `node scripts/make-results-fixture.js`; run it again if `snapshotResults` changes shape.
 
 **`courses` documents** — id is `courseKey(name)` (lowercase, non-alphanumerics → `-`, e.g. `old-kinderhook`):
 
