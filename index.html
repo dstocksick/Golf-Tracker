@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
-<meta name="app-version" content="2fc17a26c9">
+<meta name="app-version" content="622a3b19a3">
 <title>FlagstickIQ</title>
 <meta name="apple-mobile-web-app-title" content="FlagstickIQ">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
@@ -229,14 +229,14 @@ body.scoring main{padding-top:10px;}
 <nav class="tabs" id="tabs"></nav>
 <div class="wrap"><main id="app"></main></div>
 
-<script src="functions/golf-math.js?v=2fc17a26c9"></script>
-<script src="js/core.js?v=2fc17a26c9"></script>
-<script src="js/account.js?v=2fc17a26c9"></script>
-<script src="js/group.js?v=2fc17a26c9"></script>
-<script src="js/events.js?v=2fc17a26c9"></script>
-<script src="js/score.js?v=2fc17a26c9"></script>
-<script src="js/hole.js?v=2fc17a26c9"></script>
-<script src="js/update.js?v=2fc17a26c9"></script>
+<script src="functions/golf-math.js?v=622a3b19a3"></script>
+<script src="js/core.js?v=622a3b19a3"></script>
+<script src="js/account.js?v=622a3b19a3"></script>
+<script src="js/group.js?v=622a3b19a3"></script>
+<script src="js/events.js?v=622a3b19a3"></script>
+<script src="js/score.js?v=622a3b19a3"></script>
+<script src="js/hole.js?v=622a3b19a3"></script>
+<script src="js/update.js?v=622a3b19a3"></script>
 <script>
 /* ---------- courses (linked to rounds by name, so past rounds pick up card info added later) ---------- */
 function courseKey(name){ return String(name||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,''); }
@@ -883,9 +883,9 @@ function renderLivePlayerEditor(app, ls, round){
 
   const maxTeam = Math.max(0, ...(round.playerIds||[]).map(pid=>(round.scores[pid] && round.scores[pid].team)||0));
   const tSel = el('select',{style:'width:auto;'});
-  tSel.appendChild(el('option',{value:''},'No team'));
+  tSel.appendChild(el('option',{value:''}, isIndividual(round) ? 'No group' : 'No team'));
   for(let n=1; n<=teamChoices(Math.max(maxTeam, ed.team), ed.team); n++){
-    const o = el('option',{value:n}, 'Team '+n);
+    const o = el('option',{value:n}, unitWord(round)+' '+n);
     if(n===ed.team) o.selected = true;
     tSel.appendChild(o);
   }
@@ -936,7 +936,7 @@ function renderLiveImportReview(app, ls, round){
       const cur = liveRowTeam(row, rev.rows, round);
       const tSel = el('select',{style:'width:auto;'});
       for(let n=1; n<=teamChoices(Math.max(maxTeam, cur), cur); n++){
-        const o = el('option',{value:n}, 'Team '+n);
+        const o = el('option',{value:n}, unitWord(round)+' '+n);
         if(n===cur) o.selected = true;
         tSel.appendChild(o);
       }
@@ -1093,7 +1093,7 @@ function renderEditRound(app){
     const entry = st.entries[p.id] || {};
     const teamSel = el('select',{class:'team-select'});
     teamSel.appendChild(el('option',{value:''},'–'));
-    [1,2,3,4].forEach(n=>{ const o = el('option',{value:String(n)},'T'+n); if(entry.team===n) o.selected = true; teamSel.appendChild(o); });
+    [1,2,3,4].forEach(n=>{ const o = el('option',{value:String(n)},(isIndividual(target) ? 'G' : 'T')+n); if(entry.team===n) o.selected = true; teamSel.appendChild(o); });
     teamSel.disabled = !st.selected.has(p.id);
     teamSel.onchange = e=>{ st.entries[p.id] = {...st.entries[p.id], team: e.target.value===''?undefined:Number(e.target.value)}; };
     rowEl.appendChild(teamSel);
@@ -1262,33 +1262,42 @@ function renderTeamResults(app){
   const res = teamResultsOf(round);
   if(res.status!=='ok'){
     const msg = res.status==='no-teams'
-      ? 'This round needs at least two teams. Set the Team column by editing the round.'
+      ? (isIndividual(round) ? 'This round needs at least two players.' : 'This round needs at least two teams. Set the Team column by editing the round.')
       : 'No hole-by-hole scores yet for this round.';
     app.appendChild(el('div',{class:'card'},el('div',{class:'empty'},msg)));
     return;
   }
 
-  const lowestTotal = Math.min(...res.teams.map(t=>t.total));
-  const leaders = res.teams.filter(t=>t.total===lowestTotal);
+  const individual = isIndividual(round);
+  // A player who stopped can't win low score.
+  const contenders = res.teams.filter(t=>!t.stopped);
+  const lowestTotal = Math.min(...contenders.map(t=>t.total));
+  const leaders = contenders.filter(t=>t.total===lowestTotal);
+  // Players low score first, anyone who stopped last; teams stay in number order.
+  const sides = individual ? res.teams.slice().sort((a,b)=>(!!a.stopped)-(!!b.stopped) || a.total-b.total) : res.teams;
 
   const scoreCard = el('div',{class:'card'});
-  scoreCard.appendChild(el('h3',{},'Team score and skins'));
+  scoreCard.appendChild(el('h3',{}, individual ? 'Low score and skins' : 'Team score and skins'));
   if(!res.complete) scoreCard.appendChild(el('div',{class:'small-note',style:'color:var(--gold);margin-bottom:8px;'}, `Through ${res.knownHolesCount} of 18 holes — this round isn't fully scored yet.`));
   const sTable = el('table',{class:'results'});
-  sTable.appendChild(el('tr',{},[el('th',{},'Team'), el('th',{},'Score'), el('th',{},'Skins')]));
-  res.teams.forEach(t=>{
-    const isLeader = t.total===lowestTotal;
+  sTable.appendChild(el('tr',{},[el('th',{}, individual ? 'Player' : 'Team'), el('th',{},'Score'), el('th',{},'Skins')]));
+  sides.forEach(t=>{
+    const isLeader = !t.stopped && t.total===lowestTotal;
     const tag = isLeader ? el('span',{class:'badge complete',style:'margin-left:8px;'}, leaders.length>1 ? 'Tie' : 'Winner') : null;
+    const under = individual
+      ? [unitTag(round,t.pid), t.stopped ? 'stopped' : ''].filter(Boolean).join(' · ')
+      : t.players.map(pid=>nameOf(round,pid)).join(', ');
     sTable.appendChild(el('tr',{},[
-      el('td',{},[el('div',{style:'font-weight:700;'},['Team '+t.num, tag]), el('div',{class:'muted',style:'font-size:12px;'}, t.players.map(pid=>nameOf(round,pid)).join(', '))]),
+      el('td',{},[el('div',{style:'font-weight:700;'},[sideLabel(round,t), tag]), el('div',{class:'muted',style:'font-size:12px;'}, under)]),
       el('td',{style:'font-weight:700;'}, String(t.total)),
       el('td',{style:'font-weight:700;'}, String(t.skins.length))
     ]));
   });
   scoreCard.appendChild(sTable);
-  res.teams.forEach(t=>{
+  // Every team's skins; in an individual round, only players who won one.
+  res.teams.filter(t=>!individual || t.skins.length).forEach(t=>{
     scoreCard.appendChild(el('div',{style:'margin-top:10px;font-size:14px;'},[
-      el('span',{style:'font-weight:700;'}, `Team ${t.num} skins: `),
+      el('span',{style:'font-weight:700;'}, `${sideLabel(round,t)} skins: `),
       document.createTextNode(t.skins.length ? 'holes ' + t.skins.join(', ') : 'none')
     ]));
   });
@@ -1315,10 +1324,10 @@ function renderTeamResults(app){
   const calc = el('div',{style:'font-size:13.5px;line-height:1.6;margin-bottom:10px;'});
   bets.steps.forEach(s=> calc.appendChild(el('div',{}, s)));
   const bTable = el('table',{class:'results',style:'font-size:13px;'});
-  bTable.appendChild(el('tr',{},[head('Player'), head('Team'), head('Refund'), head('Greenies'), head('Skins'), head('Payout'), head('Net')]));
+  bTable.appendChild(el('tr',{},[head('Player'), head(unitWord(round)), head('Refund'), head('Greenies'), head('Skins'), head('Payout'), head('Net')]));
   bets.rows.forEach(r=>{
     bTable.appendChild(el('tr',{},[
-      cell(nameOf(round,r.pid), 'font-weight:600;'), cell(r.team ? 'T'+r.team : '–'), cell(money(r.refund)), cell(money(r.greenie)), cell(money(r.skins)),
+      cell(nameOf(round,r.pid), 'font-weight:600;'), cell(unitTag(round,r.pid) || '–'), cell(money(r.refund)), cell(money(r.greenie)), cell(money(r.skins)),
       cell(money(r.payout), 'font-weight:700;'),
       el('td',{class: r.net<0 ? 'money-neg' : 'money-pos', style:'padding:6px 2px;white-space:nowrap;'}, signed(r.net))
     ]));
@@ -1331,12 +1340,14 @@ function renderTeamResults(app){
   }
 
   const holeCard = el('div',{});
-  holeCard.appendChild(el('div',{class:'small-note',style:'margin-bottom:8px;'},'Lowest score on each team per hole. A filled score means that team won the hole (a skin).'));
+  holeCard.appendChild(el('div',{class:'small-note',style:'margin-bottom:8px;'}, individual
+    ? 'Each player\'s score per hole. A filled score means that player won the hole (a skin).'
+    : 'Lowest score on each team per hole. A filled score means that team won the hole (a skin).'));
   const wrap = el('div',{style:'overflow-x:auto;'});
   const hTable = el('table',{class:'results'});
   const hPar = roundPar(round);
   const parRange = {front:[0,9], back:[9,18], total:[0,18]};
-  hTable.appendChild(el('tr',{},[el('th',{},'Hole'), ...(hPar ? [el('th',{},'Par')] : []), ...res.teams.map(t=>el('th',{},'Team '+t.num))]));
+  hTable.appendChild(el('tr',{},[el('th',{},'Hole'), ...(hPar ? [el('th',{},'Par')] : []), ...res.teams.map(t=>el('th',{},sideLabel(round,t)))]));
   const totalsRow = (label, key)=> el('tr',{style:'font-weight:700;'},[el('td',{},label), ...(hPar ? [el('td',{class:'muted'}, String(sumArr(hPar.slice(...parRange[key]))))] : []), ...res.teams.map(t=>el('td',{},String(t[key])))]);
   for(let h=0; h<18; h++){
     hTable.appendChild(el('tr',{},[
@@ -1360,6 +1371,23 @@ function renderTeamResults(app){
   app.appendChild(collapsible('Hole by hole', 'holes', [holeCard]));
 }
 
+// Teams or individual. Only whoever started the round changes it, while it's
+// live. The Team pickers stay: in an individual round they set the group.
+function renderFormatChoice(app, round){
+  const individual = isIndividual(round);
+  const card = el('div',{class:'card'});
+  card.appendChild(el('h3',{style:'margin:0 0 8px;'}, isRoundAdmin(round) ? 'Game' : 'Game: '+(individual ? 'Individual' : 'Teams')));
+  if(isRoundAdmin(round)){
+    card.appendChild(el('div',{style:'display:flex;gap:8px;'},[['teams','Teams'],['individual','Individual']].map(([v,label])=>
+      el('button',{class:(v==='individual')===individual ? 'btn' : 'btn ghost',style:'flex:1;',
+        onclick:()=>updateRoundFields(round.id,{format: v==='individual' ? 'individual' : firebase.firestore.FieldValue.delete()})}, label))));
+  }
+  card.appendChild(el('div',{class:'small-note',style:'margin-top:8px;'}, individual
+    ? 'Everyone plays for themselves. Low score gets the refund and a skin goes to one player. Groups set who tees off together, for closest to pin.'
+    : 'Teams play best ball. The low team gets the refund and a skin goes to one team.'));
+  app.appendChild(card);
+}
+
 // The order teams tee off. When two teams claim closest to pin on a par 3, the
 // team that tees off later wins it. Only whoever started the round changes it.
 function renderTeeOrder(app, round){
@@ -1367,12 +1395,15 @@ function renderTeeOrder(app, round){
   if(order.length < 2) return;
   const isSet = Array.isArray(round.teeOrder) && round.teeOrder.length > 0;
   const canSet = isRoundAdmin(round);
+  const word = unitWord(round);
+  const words = word==='Group' ? 'groups' : 'teams';
   const card = el('div',{class:'card',id:'tee-order'});
   card.appendChild(el('h3',{style:'margin:0 0 4px;'},'Tee-off order'));
-  card.appendChild(el('div',{class:'small-note',style:'margin-bottom:8px;'},
-    'When two teams claim closest to pin on a par 3, the team that tees off later wins it.'));
+  card.appendChild(el('div',{class:'small-note',style:'margin-bottom:8px;'}, word==='Group'
+    ? 'When players in two groups claim closest to pin on a par 3, the group that tees off later wins it.'
+    : 'When two teams claim closest to pin on a par 3, the team that tees off later wins it.'));
   if(!isSet) card.appendChild(el('div',{class:'small-note',style:'color:var(--gold);margin-bottom:8px;'},
-    canSet ? 'Not set yet, so teams count in number order.' : 'Not set yet, so teams count in number order. '+nameOf(round, round.ownerId)+' can set it.'));
+    canSet ? `Not set yet, so ${words} count in number order.` : `Not set yet, so ${words} count in number order. `+nameOf(round, round.ownerId)+' can set it.'));
   const move = (i, by)=>{
     const next = order.slice();
     [next[i], next[i+by]] = [next[i+by], next[i]];
@@ -1381,9 +1412,9 @@ function renderTeeOrder(app, round){
   const arrow = 'min-width:44px;min-height:44px;font-size:18px;';
   order.forEach((t, i)=>{
     card.appendChild(el('div',{style:'display:flex;align-items:center;gap:8px;'},[
-      el('div',{style:'flex:1;font-weight:600;'}, `${i+1}. Team ${t}`),
-      canSet ? el('button',{class:'btn ghost small',style:arrow,'aria-label':`Team ${t} tees off earlier`,disabled:i===0,onclick:()=>move(i,-1)},'↑') : null,
-      canSet ? el('button',{class:'btn ghost small',style:arrow,'aria-label':`Team ${t} tees off later`,disabled:i===order.length-1,onclick:()=>move(i,1)},'↓') : null
+      el('div',{style:'flex:1;font-weight:600;'}, `${i+1}. ${word} ${t}`),
+      canSet ? el('button',{class:'btn ghost small',style:arrow,'aria-label':`${word} ${t} tees off earlier`,disabled:i===0,onclick:()=>move(i,-1)},'↑') : null,
+      canSet ? el('button',{class:'btn ghost small',style:arrow,'aria-label':`${word} ${t} tees off later`,disabled:i===order.length-1,onclick:()=>move(i,1)},'↓') : null
     ]));
   });
   if(canSet && !isSet) card.appendChild(el('button',{class:'btn secondary',style:'width:100%;margin-top:8px;',
@@ -1399,15 +1430,16 @@ function renderClosestToPin(app, round, withNote=true){
   const card = el('div',{class:'card'});
   card.appendChild(el('h3',{},'Closest to pin'));
   const isSet = Array.isArray(round.teeOrder) && round.teeOrder.length > 0;
+  const words = isIndividual(round) ? 'groups' : 'teams';
   if(withNote && !isSet && teamsInUse(round).length > 1)
-    card.appendChild(el('div',{class:'small-note',style:'margin-bottom:8px;'},'Tee-off order isn\'t set, so teams count in number order.'));
+    card.appendChild(el('div',{class:'small-note',style:'margin-bottom:8px;'},`Tee-off order isn't set, so ${words} count in number order.`));
   const table = el('table',{class:'results'});
   table.appendChild(el('tr',{},[el('th',{},'Hole'), el('th',{},'Winner')]));
   wins.forEach(({hole, pid})=>{
-    const team = ((round.scores||{})[pid]||{}).team;
+    const tag = unitTag(round, pid);
     table.appendChild(el('tr',{},[
       el('td',{}, String(hole)),
-      el('td',{style:'font-weight:700;'}, nameOf(round,pid) + (team ? ' (T'+team+')' : ''))
+      el('td',{style:'font-weight:700;'}, nameOf(round,pid) + (tag ? ' ('+tag+')' : ''))
     ]));
   });
   card.appendChild(table);
@@ -1468,22 +1500,30 @@ function renderLiveLeaderboard(app){
 
   if(ls.importReview) renderLiveImportReview(app, ls, round);
 
+  renderFormatChoice(app, round);
   const res = computeTeamResults(round);
+  const individual = isIndividual(round);
   const scoreCard = el('div',{class:'card'});
-  scoreCard.appendChild(el('h3',{},'Team score and skins'));
+  scoreCard.appendChild(el('h3',{}, individual ? 'Low score and skins' : 'Team score and skins'));
   if(res.status==='no-teams'){
-    scoreCard.appendChild(el('div',{class:'empty'},'Waiting on at least two teams\' scorecard photos.'));
+    scoreCard.appendChild(el('div',{class:'empty'}, individual ? 'Waiting on at least two players.' : 'Waiting on at least two teams\' scorecard photos.'));
   } else if(res.status==='needs-holes'){
     scoreCard.appendChild(el('div',{class:'empty'},'No hole scores yet.'));
   } else {
     if(!res.complete) scoreCard.appendChild(el('div',{class:'small-note',style:'color:var(--gold);margin-bottom:8px;'}, `Through ${res.knownHolesCount} of 18 holes so far.`));
     const sTable = el('table',{class:'results'});
-    sTable.appendChild(el('tr',{},[el('th',{},'Team'), el('th',{},'Score'), el('th',{},'Skins')]));
-    const lowestTotal = Math.min(...res.teams.map(t=>t.total));
-    res.teams.forEach(t=>{
-      const leading = t.total===lowestTotal;
+    sTable.appendChild(el('tr',{},[el('th',{}, individual ? 'Player' : 'Team'), el('th',{},'Score'), el('th',{},'Skins')]));
+    const contenders = res.teams.filter(t=>!t.stopped);
+    const lowestTotal = Math.min(...contenders.map(t=>t.total));
+    // Players low score first, anyone who stopped last; teams stay in number order.
+    const sides = individual ? res.teams.slice().sort((a,b)=>(!!a.stopped)-(!!b.stopped) || a.total-b.total) : res.teams;
+    sides.forEach(t=>{
+      const leading = !t.stopped && t.total===lowestTotal;
+      const under = individual
+        ? [unitTag(round,t.pid), t.stopped ? 'stopped' : ''].filter(Boolean).join(' · ')
+        : t.players.map(pid=>nameOf(round,pid)).join(', ');
       sTable.appendChild(el('tr',{},[
-        el('td',{},[el('div',{style:'font-weight:700;'},['Team '+t.num, leading ? el('span',{class:'badge complete',style:'margin-left:8px;'},'Leading') : null]), el('div',{class:'muted',style:'font-size:12px;'}, t.players.map(pid=>nameOf(round,pid)).join(', '))]),
+        el('td',{},[el('div',{style:'font-weight:700;'},[sideLabel(round,t), leading ? el('span',{class:'badge complete',style:'margin-left:8px;'},'Leading') : null]), el('div',{class:'muted',style:'font-size:12px;'}, under)]),
         el('td',{style:'font-weight:700;'}, String(t.total)),
         el('td',{style:'font-weight:700;'}, String(t.skins.length))
       ]));
@@ -1519,13 +1559,13 @@ function renderLiveLeaderboard(app){
       return b.holesPlayed - a.holesPlayed || a.total - b.total;
     });
     const iTable = el('table',{class:'results'});
-    iTable.appendChild(el('tr',{},[el('th',{},'Player'), el('th',{},'Team'), el('th',{style:'padding-right:10px;'},'Holes'), el('th',{},'Score so far'), el('th',{},'Dots')]));
+    iTable.appendChild(el('tr',{},[el('th',{},'Player'), el('th',{},unitWord(round)), el('th',{style:'padding-right:10px;'},'Holes'), el('th',{},'Score so far'), el('th',{},'Dots')]));
     const maxTeam = Math.max(0, ...rows.map(r=>r.team||0));
     rows.forEach(r=>{
       const tSel = el('select',{class:'team-select',style:'width:auto;min-width:52px;', disabled: !isRoundAdmin(round)});
       tSel.appendChild(el('option',{value:''},'–'));
       for(let n=1; n<=teamChoices(maxTeam, r.team); n++){
-        const o = el('option',{value:n}, 'T'+n);
+        const o = el('option',{value:n}, (individual ? 'G' : 'T')+n);
         if(n===r.team) o.selected = true;
         tSel.appendChild(o);
       }
@@ -1561,7 +1601,7 @@ function renderLiveLeaderboard(app){
   if(isRoundAdmin(round)){
     renderRoundMoney(app, round);
     app.appendChild(el('button',{class:'btn secondary',style:'width:100%;',onclick:()=>{ editRound(round); }},'Review & complete round'));
-  } else app.appendChild(el('div',{class:'small-note',style:'text-align:center;'}, nameOf(round, round.ownerId)+' sets the teams and completes the round.'));
+  } else app.appendChild(el('div',{class:'small-note',style:'text-align:center;'}, nameOf(round, round.ownerId)+(individual ? ' sets the groups' : ' sets the teams')+' and completes the round.'));
   const canCancel = !Object.keys(round.scores||{}).length && isRoundAdmin(round);
   if(canCancel) app.appendChild(el('div',{style:'text-align:center;margin-top:12px;'},
     confirmAction('cancel:'+round.id, 'Cancel this round', async()=>{ if(await deleteRoundDoc(round.id)) go('home'); }, 'Cancel round?')));
@@ -1738,14 +1778,23 @@ function renderHistory(app){
       const isOpen = expanded.has(r.id);
       const card = el('div',{class:'card'});
       const titleLine = r.course ? `${r.date} — ${r.course}` : r.date;
-      const hasTeams = !personal && (r.playerIds||[]).some(pid=>(r.scores[pid]||{}).team);
+      const individual = isIndividual(r);
+      const hasTeams = !personal && (individual || (r.playerIds||[]).some(pid=>(r.scores[pid]||{}).team));
       const tr = hasTeams ? teamResultsOf(r) : null;
-      let winnerNum = null, resultText = '', shortResult = '';
-      if(tr && tr.status==='ok' && tr.complete){
-        const byTotal = tr.teams.slice().sort((a,b)=>a.total-b.total);
+      let winnerNum = null, winnerPid = null, resultText = '', shortResult = '';
+      // A player who stopped can't win low score.
+      const byTotal = tr && tr.status==='ok' ? tr.teams.filter(t=>!t.stopped).sort((a,b)=>a.total-b.total) : [];
+      if(tr && tr.status==='ok' && tr.complete && byTotal.length){
         const leaders = byTotal.filter(t=>t.total===byTotal[0].total);
         const scoreText = byTotal.map(t=>t.total).join('–');
-        if(leaders.length===1){
+        if(individual && leaders.length===1){
+          winnerPid = leaders[0].pid;
+          resultText = `Low score: ${nameOf(r, winnerPid)} (${leaders[0].total})`;
+          shortResult = `${nameOf(r, winnerPid)} won`;
+        } else if(individual){
+          resultText = `Low score tied (${leaders[0].total})`;
+          shortResult = 'Low score tied';
+        } else if(leaders.length===1){
           winnerNum = leaders[0].num;
           resultText = `Winning team: Team ${winnerNum} (${scoreText})`;
           shortResult = `Team ${winnerNum} won`;
@@ -1754,10 +1803,10 @@ function renderHistory(app){
           shortResult = 'Team score tied';
         }
       } else if(tr && tr.status==='ok'){
-        resultText = `Team winner: through ${tr.knownHolesCount} of 18 holes only.`;
+        resultText = `${individual ? 'Low score' : 'Team winner'}: through ${tr.knownHolesCount} of 18 holes only.`;
         shortResult = `${tr.knownHolesCount}/18 holes scored`;
       } else if(tr){
-        resultText = 'Team winner needs hole by hole scores for every team member.';
+        resultText = individual ? 'Low score needs hole by hole scores for every player.' : 'Team winner needs hole by hole scores for every team member.';
       }
       const event = r.eventId ? eventById(r.eventId) : null;
       const sub = personal ? `Personal · ${nameOf(r, r.playerIds[0])}` : `${(r.playerIds||[]).length} players` + (shortResult ? ` · ${shortResult}` : '');
@@ -1770,11 +1819,12 @@ function renderHistory(app){
       ]));
       if(isOpen){
         const table = el('table',{class:'results',style:'margin-top:10px;'});
-        table.appendChild(el('tr',{},[el('th',{},'Player'), ...(hasTeams ? [el('th',{},'Team')] : []), el('th',{},'Gross'), el('th',{},'Dots')]));
+        table.appendChild(el('tr',{},[el('th',{},'Player'), ...(hasTeams ? [el('th',{},unitWord(r))] : []), el('th',{},'Gross'), el('th',{},'Dots')]));
         const grossOf = pid => scoreOf(r,pid).gross || 999;
         (r.playerIds||[]).slice().sort((a,b)=>grossOf(a)-grossOf(b)).forEach(pid=>{
           const s = (r.scores||{})[pid] || {};
-          const teamCell = el('td',{},[s.team ? 'Team '+s.team : '–', (s.team && s.team===winnerNum) ? el('span',{class:'badge complete',style:'margin-left:6px;'},'Winner') : null]);
+          const won = individual ? pid===winnerPid : !!s.team && s.team===winnerNum;
+          const teamCell = el('td',{},[s.team ? unitWord(r)+' '+s.team : '–', won ? el('span',{class:'badge complete',style:'margin-left:6px;'},'Winner') : null]);
           // With hole scores, tapping anywhere on the row opens that scorecard.
           const hasCard = Array.isArray(s.holes);
           const nameCell = hasCard
@@ -1788,7 +1838,7 @@ function renderHistory(app){
         if(!personal){
           card.appendChild(el('div',{style:'margin-top:12px;display:flex;gap:16px;flex-wrap:wrap;'},[
             el('button',{class:'link-btn',onclick:()=>go('round-summary',{id:r.id})},'Payouts'),
-            hasTeams ? el('button',{class:'link-btn',onclick:()=>go('team-results',{id:r.id})},'Team results') : null
+            hasTeams ? el('button',{class:'link-btn',onclick:()=>go('team-results',{id:r.id})}, individual ? 'Results' : 'Team results') : null
           ]));
         }
       }

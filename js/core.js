@@ -234,6 +234,8 @@ function lastMoney(){
 }
 
 function teamResultsOf(round){ return round.locked && round.results ? round.results.team : computeTeamResults(round); }
+// "Team 2", or the player's name for a side in an individual round.
+function sideLabel(round, side){ return side.pid ? nameOf(round, side.pid) : 'Team '+side.num; }
 function betsOf(round, res){
   if(round.locked && round.results) return round.results.bets;
   return res && res.status==='ok' && moneyOf(round).potOn ? computeBets(round, res) : null;
