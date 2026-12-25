@@ -10,7 +10,7 @@ Running list of open questions and actions. Add items as they come up; move fini
 - **Handicaps on the Group page?**
 
 ## Actions
-- **Individual mode (Milestone 14, web part; on `experiment`, not committed):** try it on the emulators (milestone doc, Step 10a web items) at 375px: Game card, groups and tee-off order, skins and ties, closest to pin by group, a stopped player, results and payouts, switching back to Teams. Release web and functions together (no backfill needed), then the phone build; ask everyone to update before the first individual round.
+- **Individual mode (Milestone 14, web part; committed on `experiment`):** try it on the emulators (milestone doc, Step 10a web items) at 375px: Game card, groups and tee-off order, skins and ties, closest to pin by group, a stopped player, results and payouts, switching back to Teams. Release web and functions together (no backfill needed), then the phone build; ask everyone to update before the first individual round.
 - **Score checks (Milestone 12, web part; committed on `experiment`):** try it on the emulators (milestone doc, Step 9 "Score checks" 1 to 3 and 5), at 375px including the amber line. Release the web app before the phone build, so both apply the rule from the same day.
 - **Tee-off order, closest to pin and closest-to-pin dots (Milestone 7; committed on `experiment`):** try it in the browser at 375px and against FlagstickIQ-Mobile on the emulators, then release and deploy functions. Move to Done once tried.
 - **Groups of five and Stop scoring (Milestone 8; committed on `experiment`):** try it on the emulators (milestone doc, Step 9), including 375px with five cards and the stop panel. Deploy web and functions before the phone build is used on a real round.
