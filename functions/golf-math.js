@@ -38,6 +38,26 @@
     return last === null || hole <= last;
   }
 
+  // Individual rounds: every player plays for themselves. scores.<id>.team
+  // then holds the player's group, the players who tee off together, so
+  // closest to pin and the tee-off order work as they do for teams.
+  // FlagstickIQ-Mobile reads the same field: LiveRound.isIndividual.
+  function isIndividual(round) {
+    return !!round && round.format === "individual";
+  }
+
+  // What scores.<id>.team means in this round: "Team" or "Group".
+  function unitWord(round) {
+    return isIndividual(round) ? "Group" : "Team";
+  }
+
+  // "T2" or "G2", to show beside a name; "" when the player has none.
+  function unitTag(round, pid) {
+    const t = ((round.scores || {})[pid] || {}).team;
+    if (!t) return "";
+    return (isIndividual(round) ? "G" : "T") + t;
+  }
+
   function computeDots(round) {
     const money = moneyOf(round);
     const totals = {};
@@ -71,21 +91,30 @@
 
   function computeTeamResults(round) {
     const ids = round.playerIds || [];
+    const individual = isIndividual(round);
     const holesOf = (pid) => (round.scores && round.scores[pid] && round.scores[pid].holes);
 
+    // The sides that play for skins and the low score: teams, or in an
+    // individual round each player on their own, numbered in playerIds order.
     const byTeam = {};
     const noTeam = [];
-    ids.forEach((pid) => {
-      const t = round.scores && round.scores[pid] && round.scores[pid].team;
+    ids.forEach((pid, i) => {
+      const t = individual ? i + 1 : round.scores && round.scores[pid] && round.scores[pid].team;
       if (t) (byTeam[t] = byTeam[t] || []).push(pid);
       else noTeam.push(pid);
     });
     const nums = Object.keys(byTeam).map(Number).sort((a, b) => a - b);
     if (nums.length < 2) return {status: "no-teams"};
 
-    // Per hole, per team: the lowest score among the team's players. A hole only
-    // counts once every team has a score for it, so a live round shows a partial
-    // result with the same logic that produces the final one.
+    // Whether side num still plays hole h (0 for hole 1). In an individual
+    // round a player who stopped scoring drops out of the holes after their
+    // stop. A team round keeps its rule: every team needs a score.
+    const inPlay = (num, h) => !individual || byTeam[num].some((pid) => playsHole(round, pid, h + 1));
+
+    // Per hole, per side: the lowest score among the side's players. A hole
+    // only counts once every side still playing it has a score, so a live
+    // round shows a partial result with the same logic that produces the
+    // final one.
     const teamHoleLow = {};
     nums.forEach((num) => {
       teamHoleLow[num] = Array(18).fill(null);
@@ -104,7 +133,8 @@
     }
     const knownHoles = [];
     for (let h = 0; h < 18; h++) {
-      if (nums.every((num) => teamHoleLow[num][h] !== null)) knownHoles.push(h);
+      const playing = nums.filter((num) => inPlay(num, h));
+      if (playing.length >= 2 && playing.every((num) => teamHoleLow[num][h] !== null)) knownHoles.push(h);
     }
     if (!knownHoles.length) return {status: "needs-holes"};
 
@@ -117,19 +147,27 @@
           return hs && Number(hs[h]) === score;
         })};
       });
+      // A player who stopped has no low on the known holes after the stop.
       const sumKnown = (from, to) => knownHoles
-          .filter((h) => h >= from && h < to)
+          .filter((h) => h >= from && h < to && lows[h] && inPlay(num, h))
           .reduce((s, h) => s + lows[h].score, 0);
-      return {num, players: byTeam[num], lows, front: sumKnown(0, 9), back: sumKnown(9, 18), total: sumKnown(0, 18), skins: []};
+      const side = {num, players: byTeam[num], lows, front: sumKnown(0, 9), back: sumKnown(9, 18), total: sumKnown(0, 18), skins: []};
+      if (individual) {
+        side.pid = byTeam[num][0];
+        side.stopped = stoppedAfterOf(round, side.pid) !== null;
+      }
+      return side;
     });
     let tiedHoles = 0;
     knownHoles.forEach((h) => {
-      const best = Math.min(...teams.map((t) => t.lows[h].score));
-      const winners = teams.filter((t) => t.lows[h].score === best);
+      const playing = teams.filter((t) => t.lows[h] && inPlay(t.num, h));
+      const best = Math.min(...playing.map((t) => t.lows[h].score));
+      const winners = playing.filter((t) => t.lows[h].score === best);
       if (winners.length === 1) winners[0].skins.push(h + 1);
       else tiedHoles++;
     });
-    return {status: "ok", teams, tiedHoles, noTeam, knownHolesCount: knownHoles.length, complete: knownHoles.length === 18};
+    return {status: "ok", format: individual ? "individual" : "teams", teams, tiedHoles, noTeam,
+      knownHolesCount: knownHoles.length, complete: knownHoles.length === 18};
   }
 
   // Closest to pin, the same rule as FlagstickIQ-Mobile. Each card lists the
@@ -289,9 +327,15 @@
     const greenieValue = GREENIE_PER_PLAYER * n;
     const pot = BUY_IN * n;
 
-    const lowest = Math.min(...res.teams.map((t) => t.total));
-    const leaders = res.teams.filter((t) => t.total === lowest);
+    const individual = isIndividual(round);
+    // Who can win the low score. In an individual round a player who stopped
+    // can't: their total has fewer holes.
+    const contenders = res.teams.filter((t) => !t.stopped);
+    const lowest = Math.min(...contenders.map((t) => t.total));
+    const leaders = contenders.filter((t) => t.total === lowest);
     const winner = leaders.length === 1 ? leaders[0] : null;
+    // "Team 2", or the player's name in an individual round.
+    const sideName = (t) => individual ? roundName(round, t.pid) : `Team ${t.num}`;
     const refundTotal = winner ? winner.players.length * REFUND : 0;
     const greenies = greeniesOf(round);
     const greenieOf = (pid) => greenies[pid] || 0;
@@ -332,7 +376,7 @@
       const greenie = roundToQuarter(greenieOf(pid) * greenieValue);
       const skins = skinOf[pid];
       const payout = roundToQuarter(refund + greenie + skins);
-      return {pid, team: team ? team.num : null, refund, greenie, skins, payout, net: roundToQuarter(payout - BUY_IN)};
+      return {pid, team: team && !individual ? team.num : null, refund, greenie, skins, payout, net: roundToQuarter(payout - BUY_IN)};
     }).sort((a, b) => (a.team || 99) - (b.team || 99) || roundName(round, a.pid).localeCompare(roundName(round, b.pid)));
 
     const sum = (k) => roundToQuarter(rows.reduce((s, r) => s + r[k], 0));
@@ -341,12 +385,16 @@
     const steps = [
       `Pot: ${n} players × ${$(BUY_IN)} = ${$(pot)}`,
       winner ?
-        `Winning team refund: Team ${winner.num} (${winner.players.length} members × ${$(REFUND)}) = ${$(refundTotal)}` :
-        "Team score tied: no refund paid",
+        (individual ?
+          `Low score refund: ${sideName(winner)} = ${$(refundTotal)}` :
+          `Winning team refund: Team ${winner.num} (${winner.players.length} members × ${$(REFUND)}) = ${$(refundTotal)}`) :
+        (individual ? "Low score tied: no refund paid" : "Team score tied: no refund paid"),
       `Greenies: ${greenieCount} × ${$(greenieValue)} (${$(GREENIE_PER_PLAYER)} × ${n} players) = ${$(greenieTotal)}`,
       `Remaining for skins: ${$(remaining)}`,
       totalSkins ?
-        `Skin value: ${$(remaining)} ÷ ${totalSkins} skins = ${$(skinValue)} (${res.teams.map((t) => `Team ${t.num}: ${t.skins.length}`).join(", ")}), rounded to the nearest quarter so payouts add up exactly` :
+        `Skin value: ${$(remaining)} ÷ ${totalSkins} skins = ${$(skinValue)} (${res.teams
+            .filter((t) => !individual || t.skins.length)
+            .map((t) => `${sideName(t)}: ${t.skins.length}`).join(", ")}), rounded to the nearest quarter so payouts add up exactly` :
         `No skins earned: ${$(remaining)} split evenly among all ${n} players, rounded to the nearest quarter`,
     ];
     const roundingNote = Math.abs(totals.payout - pot) > 0.005 ? `Payouts differ from the pot by ${$(Math.abs(totals.payout - pot))} due to rounding.` : "";
@@ -421,6 +469,7 @@
     if (results.team && results.team.status === "ok") {
       results.team.teams.forEach((t) => {
         t.players = t.players.map(swap);
+        if (t.pid) t.pid = swap(t.pid);
         t.lows.forEach((low) => {
           if (low) low.who = low.who.map(swap);
         });
@@ -489,6 +538,7 @@
     MAX_TEAMS, ctpHolesOf, teamsInUse, teeOffOrder, closestOn, closestByHole, hasClaims, greeniesOf,
     ctpDotsOf, totalDotsOf,
     stoppedAfterOf, playsHole,
+    isIndividual, unitWord, unitTag,
     plain, resultsToSave, sameResults,
     MAX_STROKES, fitHole,
   };

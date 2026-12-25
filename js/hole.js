@@ -160,6 +160,7 @@ function renderScore(app){
   };
   // Nobody else on their team is still scoring.
   const aloneOnTeam = pid=>{
+    if(isIndividual(round)) return false;
     const team = scoreFor(pid).team;
     return !!team && !(round.playerIds||[]).some(other=>
       other!==pid && scoreFor(other).team===team && stoppedAfterOf(round, other)===null);
@@ -183,8 +184,10 @@ function renderScore(app){
       el('div',{style:'font-weight:700;font-size:18px;'}, `Stop scoring for ${name}?`),
       el('ul',{style:'margin:8px 0;padding-left:20px;font-size:15px;line-height:1.4;'},[
         el('li',{}, after
-          ? `Scores through hole ${after} still count for the team score, closest to pin and greenies.`
-          : 'No holes have a score yet, so nothing counts for the team.'),
+          ? (isIndividual(round)
+            ? `Scores through hole ${after} still count for skins and closest to pin. ${name} can't win low score.`
+            : `Scores through hole ${after} still count for the team score, closest to pin and greenies.`)
+          : (isIndividual(round) ? 'No holes have a score yet, so nothing counts.' : 'No holes have a score yet, so nothing counts for the team.')),
         el('li',{}, `${name} is out of the dot game for this round. None of their dots are paid or owed.`),
         el('li',{}, 'You can undo this until the round is complete.')
       ]),
@@ -324,7 +327,8 @@ function renderScore(app){
 
     if(!personal && isRoundAdmin(round)){
       const teams = Math.max(0, ...Object.values(round.scores||{}).map(x=>x.team||0));
-      below.appendChild(field('Team', selectOf([['','No team'], ...Array.from({length:Math.max(teamChoices(teams, s.team),2)},(_,i)=>[i+1,'Team '+(i+1)])], s.team||'',
+      const word = unitWord(round);
+      below.appendChild(field(word, selectOf([['','No '+word.toLowerCase()], ...Array.from({length:Math.max(teamChoices(teams, s.team),2)},(_,i)=>[i+1,word+' '+(i+1)])], s.team||'',
         v=>save(pid, {team: Number(v) || firebase.firestore.FieldValue.delete()}))));
     }
     if(canStop(pid)) below.appendChild(st.stopFor===pid ? stopPanel(pid)
@@ -402,13 +406,21 @@ function renderScore(app){
 // A quick look at how everyone is doing, without leaving the scoring screen.
 function renderBoardDrawer(app, st, round, par){
   const close = ()=>{ st.board = false; render(); };
+  const individual = isIndividual(round);
+  const res = computeTeamResults(round);
+  // A player's skins in an individual round; null in a team round.
+  const skinsOf = pid=>{
+    if(!individual) return null;
+    const side = res.status==='ok' ? res.teams.find(t=>t.pid===pid) : null;
+    return side ? side.skins.length : 0;
+  };
   const rows = (round.playerIds||[]).map(pid=>{
     const s = (round.scores||{})[pid] || {};
     const holes = eighteenHoles(s.holes);
     const thru = holes.filter(v=>v>0).length;
     const stopped = stoppedAfterOf(round, pid)!==null;
-    return {pid, team:s.team, thru, stopped, total:sumArr(holes), toPar: par && thru ? holesToPar(holes, par) : null,
-      dots: stopped ? null : totalDotsOf(round, pid)};
+    return {pid, tag:unitTag(round, pid), thru, stopped, total:sumArr(holes), toPar: par && thru ? holesToPar(holes, par) : null,
+      dots: stopped ? null : totalDotsOf(round, pid), skins: skinsOf(pid)};
   }).sort((a,b)=> (!a.thru)-(!b.thru) || (par ? a.toPar-b.toPar : b.thru-a.thru || a.total-b.total) || b.thru-a.thru);
 
   const panel = el('div',{class:'drawer'+(st.slide ? ' slide' : ''),role:'dialog','aria-label':'Leaderboard',onclick:e=>e.stopPropagation()});
@@ -418,8 +430,7 @@ function renderBoardDrawer(app, st, round, par){
     el('button',{class:'link-btn',style:'font-size:16px;padding:8px;',onclick:close},'Close')
   ]));
 
-  const res = computeTeamResults(round);
-  if(res.status==='ok'){
+  if(res.status==='ok' && !individual){
     const t = el('table',{class:'results',style:'margin-bottom:14px;'},[el('tr',{},[el('th',{},'Team'), el('th',{},'Score'), el('th',{},'Skins')])]);
     res.teams.slice().sort((a,b)=>a.total-b.total).forEach(team=>t.appendChild(el('tr',{},[
       el('td',{style:'font-weight:700;'},'Team '+team.num), el('td',{}, String(team.total)), el('td',{}, String(team.skins.length))
@@ -430,17 +441,19 @@ function renderBoardDrawer(app, st, round, par){
   if(wins.length) panel.appendChild(el('div',{style:'margin-bottom:14px;font-size:14px;'},[
     el('div',{style:'font-weight:700;margin-bottom:4px;'},'Closest to pin'),
     ...wins.map(({hole, pid})=>{
-      const team = ((round.scores||{})[pid]||{}).team;
-      return el('div',{}, `Hole ${hole} · ${nameOf(round,pid)}${team ? ' (T'+team+')' : ''}`);
+      const tag = unitTag(round, pid);
+      return el('div',{}, `Hole ${hole} · ${nameOf(round,pid)}${tag ? ' ('+tag+')' : ''}`);
     })
   ]));
 
-  const table = el('table',{class:'results'},[el('tr',{},[el('th',{},'Player'), el('th',{},'Thru'), el('th',{},'Total'), par ? el('th',{},'To par') : null, el('th',{},'Dots')])]);
+  const table = el('table',{class:'results'},[el('tr',{},[el('th',{},'Player'), el('th',{},'Thru'), el('th',{},'Total'), par ? el('th',{},'To par') : null,
+    individual ? el('th',{},'Skins') : null, el('th',{},'Dots')])]);
   rows.forEach(r=>table.appendChild(el('tr',{},[
-    el('td',{style:'font-weight:'+(r.pid===myPidIn(round) ? 800 : 600)+';'}, nameOf(round,r.pid) + (r.team ? ' · T'+r.team : '') + (r.stopped ? ' · stopped' : '')),
+    el('td',{style:'font-weight:'+(r.pid===myPidIn(round) ? 800 : 600)+';'}, nameOf(round,r.pid) + (r.tag ? ' · '+r.tag : '') + (r.stopped ? ' · stopped' : '')),
     el('td',{}, r.thru ? String(r.thru) : '–'),
     el('td',{}, r.thru ? String(r.total) : '–'),
     par ? el('td',{style:'font-weight:700;'}, r.toPar===null ? '–' : toParText(r.toPar)) : null,
+    individual ? el('td',{}, String(r.skins)) : null,
     el('td',{}, r.dots===null ? '–' : (r.thru || r.dots ? String(r.dots) : '–'))
   ])));
   panel.appendChild(table);
