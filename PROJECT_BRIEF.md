@@ -52,7 +52,7 @@ Built 2026-12-02 and **live on `master` since 2026-12-03**. This section describ
 
 **Playing with others:** the two round types are shown as Just me (`personal`) and With others (`team`). Starting With others offers to join any live round on that course and date that you can see (api `joinRound`). In a live round each person changes their own card (`ownCard: [uid]`) plus cards they have taken on for people not keeping their own (`keeps: {uid: [pid]}`); adding a player takes on their card. The starter can fix anything, sets teams and money, and completes the round. Money games start switched off.
 
-**Handicap:** shown on the profile page for yourself, an estimate using World Handicap System rules (`handicapIndex` in `golf-math.js`): score differentials from the last 20 full 18-hole rounds on a tee with rating and slope, net double bogey cap when hole scores exist, at least 3 rounds. No playing-conditions adjustment or 9-hole rounds.
+**Handicap:** shown on the profile page for yourself, an estimate using World Handicap System rules (`handicapIndex` in `golf-math.js`): score differentials from the last 20 full 18-hole rounds on a tee with rating and slope, net double bogey cap when hole scores exist, at least 3 rounds. No playing-conditions adjustment or 9-hole rounds. Rounds with `indoor: true` are skipped; the box is on Start a round, on your own round and on the round summary (starter only).
 
 **Later:** notify a user when someone in their group completes a round (on iPhone this needs the app added to the home screen, plus a server function).
 
@@ -136,6 +136,7 @@ Finished round = `complete !== false` (old rounds have `complete: true`). `curre
 ```
 { date, course, playerIds: [pid], roundPlayers: [{id, name}], complete: bool,
   format?: "individual",   // absent: a team round
+  indoor?: bool,           // absent or false: outdoor. Indoor rounds are left out of the handicap
   teeOrder?: [team (or group) numbers, first to tee off first],
   scores: { [pid]: { gross, dots, greenies, holes?: [18 numbers], team?: 1-4 (the group in an individual round),
                      ctpHoles?: [hole numbers this player claims closest to pin],

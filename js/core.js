@@ -291,6 +291,8 @@ function selectOf(options, value, onChange, attrs){
   sel.addEventListener('change', ()=>onChange(sel.value));
   return sel;
 }
+// Indoor rounds are left out of the handicap. A round without the field was outdoors.
+const INDOOR_LABEL = 'Played indoors (not counted for handicap)';
 function checkRow(label, checked, onChange, disabled){
   const cb = el('input',{type:'checkbox', style:'width:auto;margin:0;', disabled: !!disabled});
   cb.checked = checked;

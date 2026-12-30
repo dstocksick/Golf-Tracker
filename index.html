@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
-<meta name="app-version" content="622a3b19a3">
+<meta name="app-version" content="0306ec76c4">
 <title>FlagstickIQ</title>
 <meta name="apple-mobile-web-app-title" content="FlagstickIQ">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
@@ -229,14 +229,14 @@ body.scoring main{padding-top:10px;}
 <nav class="tabs" id="tabs"></nav>
 <div class="wrap"><main id="app"></main></div>
 
-<script src="functions/golf-math.js?v=622a3b19a3"></script>
-<script src="js/core.js?v=622a3b19a3"></script>
-<script src="js/account.js?v=622a3b19a3"></script>
-<script src="js/group.js?v=622a3b19a3"></script>
-<script src="js/events.js?v=622a3b19a3"></script>
-<script src="js/score.js?v=622a3b19a3"></script>
-<script src="js/hole.js?v=622a3b19a3"></script>
-<script src="js/update.js?v=622a3b19a3"></script>
+<script src="functions/golf-math.js?v=0306ec76c4"></script>
+<script src="js/core.js?v=0306ec76c4"></script>
+<script src="js/account.js?v=0306ec76c4"></script>
+<script src="js/group.js?v=0306ec76c4"></script>
+<script src="js/events.js?v=0306ec76c4"></script>
+<script src="js/score.js?v=0306ec76c4"></script>
+<script src="js/hole.js?v=0306ec76c4"></script>
+<script src="js/update.js?v=0306ec76c4"></script>
 <script>
 /* ---------- courses (linked to rounds by name, so past rounds pick up card info added later) ---------- */
 function courseKey(name){ return String(name||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,''); }
@@ -2050,6 +2050,8 @@ function renderPlayerRound(app){
   const canEdit = !round.locked && (mine || (round.type==='team' && (round.ownerId===me.uid || isRoundAdmin(round))));
   if(canEdit) app.appendChild(el('button',{class:'btn secondary',style:'width:100%;margin-bottom:12px;',onclick:()=>go('score',{id:round.id, pid})},'Edit hole by hole'));
   if(round.type==='personal' && mine){
+    app.appendChild(el('div',{class:'card'},[checkRow(INDOOR_LABEL, !!round.indoor,
+      v=>updateRoundFields(round.id,{indoor: v}))]));
     if(groups.length) app.appendChild(el('div',{class:'card'},[checkRow('Keep this round private', !!round.private,
       v=>updateRoundFields(round.id,{private: v}))]));
     app.appendChild(el('div',{style:'text-align:center;'}, confirmAction('round:'+round.id, 'Delete this round', async()=>{ if(await deleteRoundDoc(round.id)) go('history'); }, 'Delete permanently?')));
@@ -2093,6 +2095,8 @@ function renderRoundSummary(app){
     scoreTable.appendChild(el('tr',rowAttrs,[el('td',{},nameCell), el('td',{}, raw.former ? '–' : String(scoreOf(round,pid).gross)), ...(showToPar ? [el('td',{}, tp===null ? '–' : toParText(tp))] : []), el('td',{}, raw.former || raw.noDots || (round.noDots||[]).includes(pid) || stoppedAfterOf(round, pid)!==null ? '–' : String(totalDotsOf(round, pid)))]));
   });
   head.appendChild(scoreTable);
+  if(canEdit) head.appendChild(checkRow(INDOOR_LABEL, !!round.indoor, v=>updateRoundFields(round.id,{indoor: v})));
+  else if(round.indoor) head.appendChild(el('div',{class:'small-note'},'Played indoors, so not counted for handicap.'));
   app.appendChild(head);
   if(round.type==='team') renderClosestToPin(app, round);
 

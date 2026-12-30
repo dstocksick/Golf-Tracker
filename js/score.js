@@ -12,7 +12,7 @@ function roundLine(round){
   const event = eventById(round.eventId);
   return el('div',{class:'player-line round-item',onclick:()=>openRound(round)},[
     el('div',{},[
-      el('div',{style:'font-weight:600;'}, `${round.date} — ${round.course||'No course'}`),
+      el('div',{style:'font-weight:600;'}, `${round.date} — ${round.course||'No course'}${round.indoor ? ' · Indoor' : ''}`),
       el('div',{class:'muted'}, round.type==='personal' ? 'Just me' : `${event ? event.name+' · ' : ''}With others · ${(round.playerIds||[]).length} players`)
     ]),
     el('span',{class:'muted'},'›')
@@ -47,7 +47,7 @@ function renderStartRound(app){
     type: from || groups.length || allEvents().length ? 'team' : 'personal',
     course:'', courseId:null, tee:'', date:todayStr(),
     eventId: from ? from.id : undefined,
-    private:false, picked:null, pickKey:null, guests:[], guestName:'', money:newMoney(), error:null, joinError:null
+    private:false, indoor:false, picked:null, pickKey:null, guests:[], guestName:'', money:newMoney(), error:null, joinError:null
   }));
   const team = st.type==='team';
   // Events I belong to.
@@ -124,6 +124,7 @@ function renderStartRound(app){
   date.value = st.date;
   date.addEventListener('change', ()=>{ st.date = date.value; render(); });
   card.appendChild(field('Round date', date));
+  card.appendChild(checkRow(INDOOR_LABEL, st.indoor, v=>{ st.indoor = v; }));
 
   if(team && options.length) card.appendChild(field('Event', selectOf([['','None'], ...options.map(e=>[e.id,e.name])], event ? event.id : '', v=>{ st.eventId = v; render(); })));
   if(!team && groups.length) card.appendChild(checkRow('Keep this round private', st.private, v=>{ st.private = v; }));
@@ -154,7 +155,7 @@ function renderStartRound(app){
     const base = {
       type: st.type, ownerId: me.uid, date: st.date,
       course: match ? match.name : typed, courseId: match ? match.key : courseKey(typed), tee: st.tee || '',
-      complete:false, deletedAt:null, viewerIds:[me.uid]
+      complete:false, deletedAt:null, viewerIds:[me.uid], indoor: !!st.indoor
     };
     let data, chosen = [];
     if(!team){

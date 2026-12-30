@@ -97,7 +97,7 @@ function downloadMyData(){
     events: allEvents().filter(e=>(e.memberUids||[]).includes(me.uid)).map(e=>e.name),
     rounds: allRounds().map(r=>{
       const pid = me.uid;
-      return (r.playerIds||[]).includes(pid) ? {date:r.date, course:r.course, type:r.type, scores:(r.scores||{})[pid]||null} : null;
+      return (r.playerIds||[]).includes(pid) ? {date:r.date, course:r.course, type:r.type, indoor:!!r.indoor, scores:(r.scores||{})[pid]||null} : null;
     }).filter(Boolean)
   };
   const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)], {type:'application/json'}));
@@ -110,8 +110,9 @@ function downloadMyData(){
 function myHandicap(){
   const entries = myEntries().filter(({round})=>!round.deletedAt).reverse();
   const usable = [];
-  let missingTee = 0;
+  let missingTee = 0, indoor = 0;
   entries.forEach(({round, pid})=>{
+    if(round.indoor){ indoor++; return; }
     const s = (round.scores||{})[pid] || {};
     const full = Array.isArray(s.holes) ? validHoles(eighteenHoles(s.holes)) : false;
     if(!full && (Array.isArray(s.holes) || !(s.gross>0))) return;
@@ -121,7 +122,7 @@ function myHandicap(){
     usable.push({gross: full ? sumArr(eighteenHoles(s.holes)) : s.gross, holes: full ? eighteenHoles(s.holes) : null,
       rating: Number(tee.rating), slope: Number(tee.slope), par: coursePar(course), strokeIndex: course.strokeIndex});
   });
-  return {...handicapIndex(usable), missingTee};
+  return {...handicapIndex(usable), missingTee, indoor};
 }
 
 function renderHandicap(app){
@@ -134,6 +135,7 @@ function renderHandicap(app){
     card.appendChild(el('div',{style:'margin-top:6px;font-size:14px;font-weight:600;'}, `Best ${h.used} of your last ${plural(h.rounds)}`));
   }
   if(h.missingTee) card.appendChild(el('div',{class:'small-note',style:'margin-top:6px;'}, `${plural(h.missingTee)} left out: no course rating and slope. Add them on the Courses tab.`));
+  if(h.indoor) card.appendChild(el('div',{class:'small-note',style:'margin-top:6px;'}, `${plural(h.indoor)} left out: played indoors.`));
   card.appendChild(el('div',{class:'small-note',style:'margin-top:6px;'},'An estimate using World Handicap System rules, not an official handicap.'));
   app.appendChild(card);
 }
